@@ -24,6 +24,8 @@ LEAD_S = 3.0       # segment starts this long before the first kill's row appear
                    # (rows show 0.25-1 s after the shot)
 TAIL_S = 1.5       # ...and ends this long after the last
 DUP_S = 2.0        # a repeat row this soon after the previous one is a duplicate
+FIRST_KILL_S = 1.0  # a row seen this early was on screen when the clip began:
+                    # its shot happened before the recording, so there's nothing to show
 # Duplicate rows (seen on "Packet Loss" clips and a few others) repeat the whole
 # row: same victim, same multi-kill badge. A real next kill in the same round
 # has at least a new badge, and killing the same enemy twice within 2 s would
@@ -130,6 +132,8 @@ def plays_for(clip: dict, rows: Path, labels: dict | None = None) -> tuple[list[
     stem = Path(clip["clip"]).stem
     labels = labels or {}
     kills, dropped = dedupe(stem, clip["kills"], rows, labels)
+    dropped += [t for t in kills if t < FIRST_KILL_S]
+    kills = [t for t in kills if t >= FIRST_KILL_S]
     out = []
     for ks in group(kills):
         start = max(0.0, ks[0] - LEAD_S)
@@ -223,7 +227,7 @@ def main():
     n_kills = sum(len(p["kills"]) for p in plays)
     sizes = Counter(len(p["kills"]) for p in plays)
     print(f"{len(plays)} plays, {n_kills} kills "
-          f"({sum(map(len, dropped.values()))} duplicates dropped) -> {out / 'plays.json'}")
+          f"({sum(map(len, dropped.values()))} duplicates or pre-clip kills dropped) -> {out / 'plays.json'}")
     print("  by size: " + ", ".join(f"{k}K x{sizes[k]}" for k in sorted(sizes)))
     for clip, ts in dropped.items():
         print(f"  dropped {ts} in {clip}")

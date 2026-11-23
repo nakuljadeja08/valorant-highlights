@@ -1,0 +1,40 @@
+# Which plays go into which video (M3). One [[montage]] per video; run
+#   .venv\Scripts\python -m highlights.select --clips "C:\Users\nakul\Videos\Valorant"
+# to write out/montages/<name>.json (+ a storyboard .jpg) for each.
+#
+# pick: every key narrows the pool (AND); then the best plays by score are kept
+#   top       = 20             at most this many plays
+#   length    = "3m30s"        best plays, by score, until the next would not fit
+#   min_kills / max_kills      kills in the play (a burst <= 6 s apart)
+#   min_badge = 4              play reaches the round's IV (4th kill) or V (ace)
+#   min_score = 6.0
+#   weapon    = "Sheriff"      every kill used it (or one of a list); unnamed weapons fail
+#   agent     = "Cypher"       every kill was on this agent (or a list)
+#   from / to = "2025.04"      clip date, any prefix of YYYY.MM.DD (inclusive)
+# order: "build" (default: open with the 2nd best, rise, end on the best),
+#        "score" (best first) or "date" (as played)
+# aspect / music: passed through to M4.
+# Veto a play in vetoes.txt; a play can appear in several videos, never twice in one.
+
+[[montage]]
+name   = "best-of"
+pick   = { length = "3m30s" }
+music  = "music/best-of.mp3"
+
+[[montage]]
+name   = "aces-and-4ks"            # rounds you took 4 or 5 kills in, from 2+ kill bursts
+pick   = { min_badge = 4, min_kills = 2 }
+
+[[montage]]
+name   = "sheriff"
+pick   = { weapon = "Sheriff" }
+
+[[montage]]
+name   = "cypher"                  # most-played agent (41 plays)
+pick   = { agent = "Cypher", min_kills = 2 }
+
+[[montage]]
+name   = "shorts"                  # one Short per play
+pick   = { top = 10, min_kills = 3 }
+order  = "score"
+aspect = "9:16"
