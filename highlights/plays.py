@@ -60,10 +60,22 @@ def is_duplicate(a, b) -> bool:
     return name >= DUP_NAME or (name + whole) / 2 >= DUP_MEAN
 
 
-def dedupe(stem: str, kills: list[float], rows: Path) -> tuple[list[float], list[float]]:
-    """Drop kills whose row repeats the previous kill's row within DUP_S."""
-    kept, dropped, prev = [], [], None
+BADGE_DUP_S = 10.0   # one round can't show the same III/IV/V badge twice
+
+
+def dedupe(stem: str, kills: list[float], rows: Path,
+           labels: dict | None = None) -> tuple[list[float], list[float]]:
+    """Drop kills whose row repeats the previous kill's row within DUP_S, or
+    (with M2 labels) repeats its III/IV/V badge within BADGE_DUP_S."""
+    labels = labels or {}
+    kept, dropped, prev, prev_badge = [], [], None, None
     for t in kills:
+        badge = (labels.get(f"{stem}@{t:06.2f}") or {}).get("badge", 0)
+        if badge and prev_badge and prev_badge[1] == badge and 0 < t - prev_badge[0] <= BADGE_DUP_S:
+            dropped.append(t)
+            continue
+        if badge:
+            prev_badge = (t, badge)
         img = cv2.imread(str(rows / f"{stem}@{t:06.2f}.png"))
         # two rows first seen in the same frame share one saved image: both real
         if (prev is not None and img is not None and 0 < t - prev[0] <= DUP_S
@@ -86,8 +98,17 @@ def group(kills: list[float]) -> list[list[float]]:
     return plays
 
 
-def score(kills: list[float]) -> dict:
-    """Kill count dominates (a 4K beats two 2Ks); speed breaks ties.
+# M2 bonuses (from highlights.labels), at most 3.4 per play. Deliberately
+# enough for a 3-kill burst that finishes an ace (V badge) to outrank a plain
+# 4K burst, but never enough to lift a play past one with two more kills.
+BADGE_BONUS = {4: 1.0, 5: 2.0}        # play reaches the round's 4th kill / an ace
+HEADSHOT_BONUS = 0.5                  # x share of the play's kills that were headshots
+ONE_TAP = {"Sheriff", "Marshal", "Operator", "Outlaw"}
+ONE_TAP_BONUS, ONE_TAP_MAX = 0.3, 0.9
+
+
+def score(kills: list[float], labels: list[dict] | None = None) -> dict:
+    """Kill count dominates (a 4K beats two 2Ks); speed and labels break ties.
 
     k**1.5 makes a 4K (8.0) worth more than two 2Ks (2 x 2.83), and the speed
     bonus (at most 1.0) can't lift a play past one with an extra kill.
@@ -96,32 +117,43 @@ def score(kills: list[float]) -> dict:
     span = kills[-1] - kills[0]
     speed = (k - 1) / max(span, 0.5) if k > 1 else 0.0   # kills per second
     parts = {"kills": round(k ** 1.5, 3), "speed": round(min(speed, 2.0) / 2, 3)}
+    labels = [l for l in (labels or []) if l]
+    if labels:
+        parts["badge"] = BADGE_BONUS.get(max(l["badge"] for l in labels), 0.0)
+        parts["headshots"] = round(HEADSHOT_BONUS * sum(l["headshot"] for l in labels) / k, 3)
+        parts["one_tap"] = round(min(ONE_TAP_BONUS * sum(l["weapon"] in ONE_TAP for l in labels),
+                                     ONE_TAP_MAX), 3)
     return {"score": round(sum(parts.values()), 3), "parts": parts}
 
 
-def plays_for(clip: dict, rows: Path) -> tuple[list[dict], list[float]]:
+def plays_for(clip: dict, rows: Path, labels: dict | None = None) -> tuple[list[dict], list[float]]:
     stem = Path(clip["clip"]).stem
-    kills, dropped = dedupe(stem, clip["kills"], rows)
+    labels = labels or {}
+    kills, dropped = dedupe(stem, clip["kills"], rows, labels)
     out = []
     for ks in group(kills):
         start = max(0.0, ks[0] - LEAD_S)
         end = min(clip["duration"], ks[-1] + TAIL_S)
         # deaths are found ~1 time in 3: only ever used to cut a play short
         end = min([end] + [d for d in clip["deaths"] if ks[-1] < d < end])
+        lab = [labels.get(f"{stem}@{t:06.2f}") for t in ks]
         out.append({
             "id": f"{stem}#{ks[0]:.2f}", "clip": clip["clip"],
             "start": round(start, 2), "end": round(end, 2), "kills": ks,
             "hdr": clip["hdr"], "width": clip["width"], "height": clip["height"],
-            **score(ks)})
+            **score(ks, lab),
+            **({"labels": lab} if any(lab) else {})})
     return out, dropped
 
 
 def build(out: Path) -> tuple[list[dict], dict]:
     clips = [json.loads(l) for l in (out / "kills.jsonl").read_text(encoding="utf-8").splitlines()
              if l.strip()]
+    lp = out / "labels.json"     # from highlights.labels (M2), optional
+    labels = json.loads(lp.read_text(encoding="utf-8")) if lp.exists() else {}
     plays, dropped = [], {}
     for c in clips:
-        p, d = plays_for(c, out / "rows")
+        p, d = plays_for(c, out / "rows", labels)
         plays += p
         if d:
             dropped[c["clip"]] = d
