@@ -4,13 +4,21 @@ Goal: turn 100 replay clips (~2.5 h, 100 GB) into a few short, watchable
 montages for YouTube, embedded on the portfolio site, made by a reproducible
 pipeline rather than by hand-editing.
 
+## Status (2026-11-23)
+
+| Phase | State |
+|---|---|
+| M0 detect | **done**: 347 kills in 100 clips, checked by hand on 7 clips (26/26) |
+| M1 plays | **next**: start here |
+| M2–M5 | not started |
+
 ## Pipeline
 
 ```
 clips ─▶ M0 detect ─▶ kills.jsonl + row crops      (done: highlights.batch)
            │
            ▼
-        M1 plays ─▶ plays.json   (kills grouped into scored "plays")
+        M1 plays ─▶ plays.json   (kills grouped into scored "plays")   ◀ next
            │
         M2 labels ─▶ agent / weapon / badge per kill (cluster, name once)
            │
@@ -21,17 +29,75 @@ clips ─▶ M0 detect ─▶ kills.jsonl + row crops      (done: highlights.bat
         M5 publish ─▶ YouTube (+ Shorts) ─▶ embed on portfolio
 ```
 
+### M0 — detect (done)
+
+```powershell
+.venv\Scripts\python -m highlights.batch "C:\Users\nakul\Videos\Valorant" --out out --workers 4
+```
+About 70 s per clip, ~30 min for all 100 with 4 workers. Resumable: clips
+already in `out/kills.jsonl` are skipped, so delete that file to force a full
+rerun after changing the detector. `out/` is not committed; it can always be
+regenerated (the previous, name-based run is kept in `out-v1/` for comparison).
+
+**Outputs** (the inputs to M1/M2):
+- `out/kills.jsonl`: one JSON object per clip:
+  ```json
+  {"clip": "Valorant 2025.05.10 - 03.38.00.03.DVR.mp4", "width": 1920, "height": 1080,
+   "duration": 90.0, "hdr": true,
+   "kills": [8.25, 75.0, 76.75, 82.25, 84.0, 85.25], "deaths": [], "secs": 71.2}
+  ```
+  Times are seconds from the clip start (sampled at 4 fps, so 0.25 s steps).
+- `out/rows/<clip stem>@<time>.png`: the kill-feed row of each kill
+  (800 × 52 px, normalized scale): badge, your agent, weapon, victim.
+  343 files for 347 kills: two kills first seen in the same frame share a
+  time, so one row overwrites the other (fix in M2 if it matters: add the slot
+  to the filename).
+- `out/sheets/<clip stem>.jpg`: one tile per counted row (KILL / DEATH),
+  for checking by eye.
+
+**How it decides a row is yours** (details in `README.md`): not by name (your
+name shows as "Me", "Seji Anson" or "lukan" depending on the clip), but by the
+yellow outline along both edges of the row plus its colours: teal then red is
+your kill, red then teal your death. Teammates' rows and rows of a teammate you
+spectate after dying have no outline and are ignored.
+
+**Things M1 should know about the timestamps:**
+- A kill's time is when its row was first seen, typically 0.25–1 s *after* the
+  shot. Keep a generous lead-in before the first kill.
+- Clips are 90 s (one is 49 s) and are NVIDIA Instant Replays: one clip often
+  spans the end of one round and most of the next, so a clip can hold two
+  separate plays far apart.
+- `deaths` are best-effort (found about 1 time in 3); use them only as a hint,
+  e.g. to end a segment early, never to drop a play.
+- Possible duplicates: Dec 2024 clips (the "Packet Loss" overlay) can report a
+  kill twice within ~2 s. A cheap guard in M1: drop a kill whose row image
+  (`out/rows/`) nearly equals the previous kill's within 2 s.
+
 ### M1 — plays (kills → scored segments)
-- Group a clip's kills into a **play** when consecutive kills are ≤ 6 s apart.
-- Segment = 3 s before the first kill → 1.5 s after the last, clamped to the clip.
+Input: `out/kills.jsonl` (+ `out/rows/` later for M2 scores). Output: `plays.json`.
+- Group a clip's kills into a **play** when consecutive kills are ≤ 6 s apart
+  (gives 209 plays today; see the breakdown below).
+- Segment = 3 s before the first kill → 1.5 s after the last, clamped to
+  `[0, duration]`. (Lead-in may need ~4 s since rows appear late; tune by eye.)
 - Score each play: kills (a 4K beats two 2Ks), speed (kills per second),
   multi-kill badge from M2 (IV/V = 4K/ace in the round), weapon bonus
-  (Sheriff/Operator/Marshal one-taps). Store as `plays.json`.
+  (Sheriff/Operator/Marshal one-taps). Until M2 exists, score on kills + speed.
+- Give every play a stable id (`<clip stem>#<first kill time>`) so vetoes and
+  montage picks survive reruns.
+- Suggested `plays.json` entry:
+  ```json
+  {"id": "Valorant 2025.05.10 - 03.38.00.03.DVR#75.00", "clip": "...mp4",
+   "start": 72.0, "end": 86.75, "kills": [75.0, 76.75, 82.25, 84.0, 85.25],
+   "hdr": true, "width": 1920, "height": 1080, "score": 0.0}
+  ```
+- Check: write a storyboard image (one thumbnail per play, best first) and
+  eyeball the top 20 before moving on.
 
 ### M2 — labels from the saved kill-feed rows
 Every kill already has its row saved (`out/rows/*.png`): your agent portrait,
 the weapon icon, and the II–V badge.
-- **Badge:** template-match the roman numerals (5 tiny templates, same trick as "Me").
+- **Badge:** template-match the roman numerals (5 tiny templates cut from real
+  rows; the badge sits just left of your agent portrait).
 - **Agent / weapon:** cluster the portrait and weapon crops by image similarity,
   write one contact sheet per cluster, and name each cluster once
   (`labels/agents.json`, `labels/weapons.json`). A few minutes of labelling
