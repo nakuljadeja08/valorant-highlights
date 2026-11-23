@@ -42,6 +42,23 @@ Groups each clip's kills (≤ 6 s apart) into scored plays with stable ids
 `out/plays.json` (best first) plus `out/storyboard.jpg` for the top plays.
 See `MONTAGE_PLAN.md` (M1) for the scoring and the duplicate rule.
 
+## Label each kill
+
+```powershell
+.venv\Scripts\python -m highlights.labels --out out --sheets
+```
+
+Reads every saved kill-feed row and writes `out/labels.json`:
+`{"<clip stem>@<time>": {"badge": 4, "weapon": "Vandal", "agent": "Jett", "headshot": true, "wallbang": false}}`.
+`badge` is the round's multi-kill counter (3/4/5 for III/IV/V; 0 for a round's
+first two kills, which show none). Weapons, agents and the headshot / wallbang
+icons are named by example: each is matched to the nearest image in
+`labels/<kind>/<Name>__*.png`. Anything that matches nothing is grouped into
+clusters in `out/labels/new/<kind>/`; name a cluster by copying its `.png`
+into `labels/<kind>/<Name>__<n>.png` and rerun. `--sheets` writes a contact
+sheet per label to `out/labels/` for checking by eye. Run it before
+`highlights.plays`, which adds the labels to each play and its score.
+
 ## How it works
 
 1. ffmpeg samples the top-right kill-feed corner at 4 fps. The crop is sized
@@ -75,6 +92,6 @@ a death row is short and often below the line-length threshold.
 Known gaps / next:
 - [x] Rows count as yours by layout and outline, under any in-game name.
 - [x] Batch a whole folder (`highlights.batch`).
-- [ ] Read the multi-kill badge (II–V) to rank highlights.
+- [x] Read the multi-kill badge (III–V), weapon, agent and headshots (`highlights.labels`).
 - [ ] Cut 1080p60 SDR segments around kill clusters (letterbox 16:10 clips).
 - [ ] Assemble the montage with music.

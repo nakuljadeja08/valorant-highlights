@@ -8,10 +8,11 @@ pipeline rather than by hand-editing.
 
 | Phase | State |
 |---|---|
-| M0 detect | **done**: 347 kills in 100 clips, checked by hand on 7 clips (26/26); one false-positive case found in M1 (see "M0 known issue") |
-| M1 plays | **done**: 209 plays in `out/plays.json`, top 20 checked on `out/storyboard.jpg` |
-| M2 labels | **next** |
-| M3–M5 | not started |
+| M0 detect | **done**, one open issue: the chevron check drops 21 real kills along with 7 fakes (see "M0 known issue"); 329 kills now, 347 before |
+| M1 plays | **done**: 199 plays / 324 kills in `out/plays.json`, top 20 checked on `out/storyboard.jpg` |
+| M2 labels | **done**: badge, weapon, agent, headshot for every kill (`out/labels.json`); 45 rows still without a weapon name |
+| M3 select | **next** |
+| M4–M5 | not started |
 
 ## Pipeline
 
@@ -19,11 +20,11 @@ pipeline rather than by hand-editing.
 clips ─▶ M0 detect ─▶ kills.jsonl + row crops      (done: highlights.batch)
            │
            ▼
-        M1 plays ─▶ plays.json   (kills grouped into scored "plays")   ◀ next
+        M1 plays ─▶ plays.json   (kills grouped into scored "plays")
            │
-        M2 labels ─▶ agent / weapon / badge per kill (cluster, name once)
+        M2 labels ─▶ agent / weapon / badge per kill (cluster, name once)  (done)
            │
-        M3 select ─▶ one play list per video, from montages.toml
+        M3 select ─▶ one play list per video, from montages.toml   ◀ next
            │
         M4 render ─▶ normalized segments ─▶ assembled montage .mp4
            │
@@ -109,11 +110,19 @@ Storyboard check (top 20): ranking, segment times and row strips all look right,
 - #6 shows the same row twice: two kills first seen at 26.0 s share one saved
   row image (the known `out/rows/` filename clash). Both kills are real.
 
-**M0 known issue (to fix before final renders):** teammate rows on an orange or
-yellow background can pass as yours. Fix in `killfeed.kind`: require the
-outline's chevron at the row's left end, or check that the outline's colour
-differs from the background just outside the row. Then re-run `highlights.batch`
-(delete `out/kills.jsonl`) and `highlights.plays`.
+**M0 known issue: fixed, but the fix costs real kills (open).** Commit 80bdb8a
+requires the outline's chevron at a kill row's left end. Rerun against the
+previous run (`out-v2/`, 347 kills): 28 kills dropped, of which only **7 were
+teammates' rows** (the false 5K in `2025.04.29 17.09.44`, plus Raze / Jett /
+D34D rows over orange walls). The other **21 were your real kills**, often rows
+whose chevron is covered by an assist portrait or the III–V badge, including
+the V of the `2025.03.22` ace and the V in `2025.07.17 16.29.50`. Neither the
+chevron's shape match nor the portrait tile's colour separates the two groups
+(measured on the saved rows). Options:
+- revert to the pre-chevron detector and veto the ~7 fakes in M3 (`vetoes.txt`);
+- or find a better test (e.g. compare the outline with the background in the
+  gap just above the row, in the full frame), then rerun `highlights.batch`.
+Until then `out/` holds the chevron run (329 kills) and `out-v2/` the previous one.
 
 Original spec:
 Input: `out/kills.jsonl` (+ `out/rows/` later for M2 scores). Output: `plays.json`.
@@ -135,15 +144,65 @@ Input: `out/kills.jsonl` (+ `out/rows/` later for M2 scores). Output: `plays.jso
 - Check: write a storyboard image (one thumbnail per play, best first) and
   eyeball the top 20 before moving on.
 
-### M2 — labels from the saved kill-feed rows
-Every kill already has its row saved (`out/rows/*.png`): your agent portrait,
-the weapon icon, and the II–V badge.
-- **Badge:** template-match the roman numerals (5 tiny templates cut from real
-  rows; the badge sits just left of your agent portrait).
-- **Agent / weapon:** cluster the portrait and weapon crops by image similarity,
-  write one contact sheet per cluster, and name each cluster once
-  (`labels/agents.json`, `labels/weapons.json`). A few minutes of labelling
-  instead of a classifier.
+### M2 — labels (done)
+
+```powershell
+.venv\Scripts\python -m highlights.labels --out out --sheets
+.venv\Scripts\python -m highlights.plays --out out --clips "C:\Users\nakul\Videos\Valorant" --top 20
+```
+Takes ~10 s. Writes `out/labels.json` (`{"<stem>@<time>": {"badge", "weapon", "agent",
+"headshot", "wallbang"}}`); `highlights.plays` then adds each kill's labels to its
+play and to the score.
+
+As built:
+- **Layout:** each saved row is located by matching the outline's chevron "<"
+  (a vertical yellow edge with an 8 px point); the victim's red part closes it.
+  Badge, portrait, weapon and icons are found relative to those two points.
+- **Badge:** the round's III / IV / V counter, read by template match against
+  `highlights/assets/badges/` (built once from rows read by stroke counting).
+  The first two kills of a round show **no** badge, so `badge` is 0, 3, 4 or 5
+  (there is no II in this footage). A IV also contains a V, so V only wins when
+  the IV template scores < 0.60 (real Vs ≤ 0.57, IVs ≥ 0.65). Checked by eye on
+  every row: 78 III, 52 IV, 14 V, 181 none, no misreads.
+- **Weapon / agent / headshot / wallbang:** nearest named example in
+  `labels/<kind>/<Name>__n.png` (white-mask shape for weapons and icons, colour
+  for portraits). Unmatched crops are clustered into `out/labels/new/<kind>/`;
+  naming a cluster = copying its `.png` into `labels/`. Knife and ability kills
+  put their own small icon where the gun goes, so only icons that match a named
+  headshot / wallbang are set aside before taking the weapon.
+- **Score bonuses** (in `plays.py`, at most 3.4 per play): +1 if the play reaches
+  a IV, +2 for a V (round ace); +0.5 × share of headshots; +0.3 per
+  Sheriff/Marshal/Operator/Outlaw kill (max 0.9). Enough for a 3-kill burst that
+  finishes an ace to beat a plain 4K, never enough to beat two more kills.
+- **Duplicate guard, improved:** a III/IV/V badge repeated by the next kill
+  within 10 s is a duplicate (one round can't show it twice). This drops the
+  last Packet Loss duplicate (`2024.12.21 02.08.38` @24.25).
+
+Results (all 100 clips, 325 saved rows):
+- Agents: Cypher 69, Sova 47, Clove 40, Jett 38, Brimstone 31, Reyna 26,
+  Astra 18, Killjoy 18, Vyse 10, Viper 6, Sage 5, Raze 5, Tejo 4, Omen 4
+  (4 rows: the crop missed the portrait).
+- Weapons: Vandal 124, Phantom 89, Sheriff 26, Ghost 17, Classic 16, Marshal 6,
+  Melee 2, **unnamed 45** (rarer guns: a Guardian-like rifle ×14, an SMG ×3, a
+  shotgun; ability kills; and bright HDR rows where your name merges into the
+  weapon icon). Name the clusters in `out/labels/new/weapon/` to finish.
+- Headshots 226 of 325 kills, wallbangs 11.
+- Top of the new ranking: two 5K aces, a 4K ace (`2025.03.22` @78) and seven
+  4Ks; #11 is a 3-kill Sheriff burst that finishes an ace.
+
+Badge order as a cross-check (each IV/V should follow the previous badge):
+66 IV/V kills, 14 breaks. 5 are the Packet Loss duplicates (now dropped); 2 are
+the same-frame filename clash (the III's row was overwritten); 3 are an older
+row the detector missed at first (orange wall behind it) and counted ~0.5 s
+late, after a newer one, which is harmless for plays. The other 4
+(`2025.01.11 01.16.54` @66, `2025.05.09 02.18.52` @75.75, `2025.06.15 22.22.06`
+@88.25, `2025.07.17 00.43.00` @76) have a IV with no III before it in the clip:
+probably one missed kill each, so M0 recall is ~99%, not 100%.
+
+Still open (small):
+- `out/rows/` filename clash for two kills first seen in one frame (4 rows).
+  Fix in `batch.py` (add the slot to the name) at the next full rerun.
+- Name the remaining weapon clusters.
 
 ### M3 — selection (what goes in which video)
 Montages are declared in `montages.toml`, so a new video is a few lines, not code:
