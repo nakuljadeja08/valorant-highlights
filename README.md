@@ -31,6 +31,17 @@ plus each kill's feed row in `out/rows/` and a sheet per clip in `out/sheets/`):
 .venv\Scripts\python -m highlights.batch "C:\path\to\clips" --out out --workers 4
 ```
 
+## Group kills into plays
+
+```powershell
+.venv\Scripts\python -m highlights.plays --out out --clips "C:\path\to\clips" --top 20
+```
+
+Groups each clip's kills (≤ 6 s apart) into scored plays with stable ids
+(`<clip stem>#<first kill time>`), drops repeated kill-feed rows, and writes
+`out/plays.json` (best first) plus `out/storyboard.jpg` for the top plays.
+See `MONTAGE_PLAN.md` (M1) for the scoring and the duplicate rule.
+
 ## How it works
 
 1. ffmpeg samples the top-right kill-feed corner at 4 fps. The crop is sized
@@ -40,7 +51,9 @@ plus each kill's feed row in `out/rows/` and a sheet per clip in `out/sheets/`):
    *your* rows when it has the yellow-green outline: a line along both the
    top and bottom edge, lined up, bright and clearly yellower than the row's
    inside. That rules out yellow portraits (Killjoy) and foliage behind the
-   see-through feed.
+   see-through feed. A kill row must also show the outline's chevron, the
+   point left of your portrait: a teammate's row over an orange wall blends
+   to the same yellow-green along its edges, but has no point.
 3. Your name doesn't matter ("Me", or your account name): the row's colours
    do. Teal (your team) left of red, outlined at the left, is a kill; red left
    of teal, outlined at the right, is your death. A teal-on-teal row (an

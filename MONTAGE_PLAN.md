@@ -8,9 +8,10 @@ pipeline rather than by hand-editing.
 
 | Phase | State |
 |---|---|
-| M0 detect | **done**: 347 kills in 100 clips, checked by hand on 7 clips (26/26) |
-| M1 plays | **next**: start here |
-| M2–M5 | not started |
+| M0 detect | **done**: 347 kills in 100 clips, checked by hand on 7 clips (26/26); one false-positive case found in M1 (see "M0 known issue") |
+| M1 plays | **done**: 209 plays in `out/plays.json`, top 20 checked on `out/storyboard.jpg` |
+| M2 labels | **next** |
+| M3–M5 | not started |
 
 ## Pipeline
 
@@ -73,7 +74,48 @@ spectate after dying have no outline and are ignored.
   kill twice within ~2 s. A cheap guard in M1: drop a kill whose row image
   (`out/rows/`) nearly equals the previous kill's within 2 s.
 
-### M1 — plays (kills → scored segments)
+### M1 — plays (done)
+
+```powershell
+.venv\Scripts\python -m highlights.plays --out out --clips "C:\Users\nakul\Videos\Valorant" --top 20
+```
+Takes seconds (thumbnails are cached in `out/thumbs/`). Writes `out/plays.json`
+(best first) and `out/storyboard.jpg` (top N: frame after the last kill, plus
+the play's kill-feed rows, so each kill can be checked by eye).
+
+As built:
+- Plays: kills ≤ 6 s apart; segment = first kill − 3 s → last kill + 1.5 s,
+  clamped to the clip, cut short at a detected death. Lead-in still to tune by eye in M4.
+- Score = kills^1.5 + speed bonus (kills/s, capped, worth ≤ 1). So a 4K (8.0)
+  beats two 2Ks (5.7), and speed only breaks ties within a kill count. The
+  `parts` dict is where M2's badge/weapon bonuses go.
+- Duplicate guard: a kill is dropped when its saved row repeats the previous
+  row within 2 s: victim-name similarity ≥ 0.90, or name + whole-row mean
+  ≥ 0.80 (white text only, so the see-through background doesn't count). Measured
+  on all 54 close pairs: the 3 confirmed duplicates score ≥ 0.81, real kills
+  ≤ 0.74. Drops 3 kills: the Packet Loss clip (one of its two extras),
+  `2025.07.20 23.20.28` @58.25 and `2025.11.15 00.19.53` @48.25 (two new finds:
+  "→ Jett" / "→ JoeMonster" repeated, same badge).
+- Result: **209 plays / 344 kills**: 128×1K, 44×2K, 24×3K, 9×4K, 4×5K.
+
+Storyboard check (top 20): ranking, segment times and row strips all look right, except:
+- **#1 `2025.04.29 - 17.09.44` @80.00 is a false 5K (really 2K).** Three of its
+  rows are teammates' kills ("Clove → Omen", "KAALU → Sova", "Clove → Jett")
+  counted because an orange wall behind the see-through feed passed the
+  outline test. The outline hue in the saved rows doesn't separate them (20–22,
+  same as many real rows), so this needs a detector fix (below), not an M1 filter.
+- #4 (Packet Loss clip) still holds one duplicate (23.0 / 24.25 "IV → Ankan":
+  the overlay covers the name). Veto it in M3.
+- #6 shows the same row twice: two kills first seen at 26.0 s share one saved
+  row image (the known `out/rows/` filename clash). Both kills are real.
+
+**M0 known issue (to fix before final renders):** teammate rows on an orange or
+yellow background can pass as yours. Fix in `killfeed.kind`: require the
+outline's chevron at the row's left end, or check that the outline's colour
+differs from the background just outside the row. Then re-run `highlights.batch`
+(delete `out/kills.jsonl`) and `highlights.plays`.
+
+Original spec:
 Input: `out/kills.jsonl` (+ `out/rows/` later for M2 scores). Output: `plays.json`.
 - Group a clip's kills into a **play** when consecutive kills are ≤ 6 s apart
   (gives 209 plays today; see the breakdown below).
