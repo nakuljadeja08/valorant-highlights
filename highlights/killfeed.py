@@ -159,12 +159,14 @@ def detect(clip: str):
                 # rows sliding in show no name yet: any later "Me" sighting counts
                 if not s[2]["me"] and says_me(img, band):
                     s[2]["me"] = True
+                    s[2]["row"] = row_crop(img, band)
                 continue
             me = says_me(img, band)
             score, p = _best(fp, pending, 2)
             if score >= MATCH:
                 pending.remove(p)
-                ev = {"t": round(p[0], 2), "me": me or p[5], "img": p[3], "mask": p[4]}
+                ev = {"t": round(p[0], 2), "me": me or p[5], "img": p[3], "mask": p[4],
+                      "row": row_crop(img, band)}
                 events.append(ev)
                 seen.append([t, fp, ev])
             else:
@@ -172,7 +174,14 @@ def detect(clip: str):
     kills = _merge([e["t"] for e in events if e["me"]])
     spectated = _merge([e["t"] for e in events if not e["me"]])
     shots = [(e["t"], e["img"], e["mask"], e["me"]) for e in events]
-    return kills, spectated, shots
+    rows = {e["t"]: e["row"] for e in events if e["me"] and e["t"] in kills}
+    return kills, spectated, shots, rows
+
+
+def row_crop(img, band):
+    """The whole kill-feed row (badge, agent, weapon, victim), for later sorting."""
+    c = (band[0] + band[1]) // 2
+    return img[max(0, c - 26):min(H, c + 26)].copy()
 
 
 def debug_sheet(shots, path: Path):
@@ -201,7 +210,7 @@ def main():
     if a.debug:
         out.mkdir(parents=True, exist_ok=True)
     for clip in a.clips:
-        kills, spectated, shots = detect(clip)
+        kills, spectated, shots, _ = detect(clip)
         if a.debug:
             debug_sheet(shots, out / f"{Path(clip).stem}-kills.jpg")
         print(json.dumps({"clip": Path(clip).name, "kills": kills,
