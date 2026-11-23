@@ -19,29 +19,34 @@ python -m venv .venv
 .venv\Scripts\python -m highlights.killfeed "C:\path\to\clip.mp4" --debug
 ```
 
-Prints one JSON line per clip, e.g. `{"clip": "...", "kills": [12.5, 15.5, 19.0, 24.0, 58.75]}`.
-With `--debug`, writes `out/<clip>-kills.jpg`: one tile per detected kill
-(kill-feed crop over its colour mask) so you can check each hit by eye.
+Prints one JSON line per clip, e.g.
+`{"clip": "...", "kills": [12.5, 15.5, 20.5, 24.0, 58.75], "spectated": []}`.
+`spectated` lists outlined rows that weren't yours (a teammate you were
+watching after you died). With `--debug`, writes `out/<clip>-kills.jpg`: one
+tile per outlined row, labelled ME or SPEC, so you can check each hit by eye.
 
 ## How it works
 
-1. ffmpeg samples the top-right kill-feed corner at 4 fps, rescaled to a fixed
-   size so thresholds don't depend on resolution. HDR10 clips are tone-mapped
-   to SDR first.
+1. ffmpeg samples the top-right kill-feed corner at 4 fps. The crop is sized
+   from the screen height (the HUD scales with height), so 16:9 and 16:10
+   clips come out at the same scale. HDR10 clips are tone-mapped to SDR first.
 2. Your own kill rows have a yellow-green outline; an HSV mask splits into one
    horizontal band per row.
-3. Each row is fingerprinted by its victim end (portrait + name). A row is a new
-   kill when it shows in two consecutive frames and matches nothing seen in the
-   last 6 s, so scrolling and fading rows aren't double-counted.
+3. Each row is fingerprinted by its weapon icon and victim. A row is a new kill
+   when it shows in two consecutive frames and matches nothing seen in the
+   last 1.5 s, so scrolling and flickering rows aren't double-counted, but a
+   revived enemy killed again still counts twice.
+4. The killer name is template-matched against `highlights/assets/me.png`.
+   Rows that never read "Me" are a spectated teammate's and go to `spectated`.
 
 ## Status
 
-Checked by hand on 3 clips: 8/8 real kills found (including a 5-kill ace),
-1 false positive.
+Checked by hand on 3 clips (SDR 16:10, HDR 16:9, SDR 16:9): 8/8 real kills
+at the right times, including a 5-kill ace with a revived enemy killed twice;
+0 false positives; the spectated teammate's kill is reported separately.
 
 Known gaps / next:
-- [ ] Spectating after death: the spectated player's rows share the outline and
-      are reported as yours. Fix: also require the "Me" label in the row.
+- [x] Spectating after death no longer counts as your kill.
 - [ ] Read the multi-kill badge (II–V) to rank highlights.
 - [ ] Batch a whole folder to `kills.json`.
 - [ ] Cut 1080p60 SDR segments around kill clusters (letterbox 16:10 clips).

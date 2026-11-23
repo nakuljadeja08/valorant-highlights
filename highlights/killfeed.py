@@ -6,8 +6,9 @@ per row), and fingerprint each row by its victim end (portrait + name). A row
 counts as a new kill once it is seen in two consecutive frames and matches no
 row seen in the last few seconds.
 
-Known gap: while you are dead and spectating, the spectated player's rows carry
-the same outline and are reported as your kills.
+While you are dead and spectating, the spectated player's rows carry the same
+outline. A row only counts as yours if its killer name matches the "Me" label;
+the others are reported separately as "spectated".
 
 usage: python -m highlights.killfeed CLIP [CLIP ...] [--out DIR] [--debug]
 """
@@ -31,21 +32,36 @@ MIN_ROW_PIXELS = 120     # masked pixels in a band before it counts as a row
 MIN_BAND_H = 4
 SHIFTS = range(-5, 6)    # rows scroll/slide: compare across small vertical offsets
 MATCH = 0.80             # normalized correlation needed to call two rows the same
-MEMORY_S = 6.0           # a victim seen this recently is the same kill-feed row
+MEMORY_S = 1.5           # bridges flicker only: rows don't vanish and come back, and a
+                         # longer memory merges a revived victim's second death
 MERGE_S = 1.0            # events closer than this are one row seen twice
+# "Me" label: white text, matched against a template cut from a real row.
+# On 3 clips own rows scored 0.74-1.00, a spectated teammate's row 0.47.
+ME_TEMPLATE = cv2.imread(str(Path(__file__).parent / "assets" / "me.png"), cv2.IMREAD_GRAYSCALE)
+ME_MIN = 0.62
+WHITE_LO = np.array([0, 0, 200], np.uint8)
+WHITE_HI = np.array([179, 70, 255], np.uint8)
 
 
-def frames(clip: str):
-    """Yield (t, bgr) for the kill-feed crop: right 32% of width, top 20% of height."""
+def frames(clip: str, start: float = 0.0, duration: float | None = None):
+    """Yield (t, bgr) for the kill-feed crop, top-right corner of the frame.
+
+    The HUD scales with screen height and the feed is anchored to the right
+    edge, so the crop is sized from the height alone (W:H aspect). That keeps
+    text the same size in the crop on 16:9 and 16:10 clips alike.
+    """
     tm = TONEMAP + "," if is_hdr(clip) else ""
-    vf = f"fps={FPS},crop=iw*0.32:ih*0.20:iw*0.68:0,{tm}scale={W}:{H}"
-    p = subprocess.Popen([tool("ffmpeg"), "-v", "error", "-i", clip, "-vf", vf,
-                          "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
+    cw = f"ih*{0.20 * W / H:.4f}"
+    vf = f"fps={FPS},crop={cw}:ih*0.20:iw-{cw}:0,{tm}scale={W}:{H}"
+    seek = ["-ss", str(start)] if start else []
+    dur = ["-t", str(duration)] if duration else []
+    p = subprocess.Popen([tool("ffmpeg"), "-v", "error", *seek, "-i", clip, *dur,
+                          "-vf", vf, "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
                          stdout=subprocess.PIPE)
     n, size = 0, W * H * 3
     try:
         while len(buf := p.stdout.read(size)) == size:
-            yield n / FPS, np.frombuffer(buf, np.uint8).reshape(H, W, 3)
+            yield start + n / FPS, np.frombuffer(buf, np.uint8).reshape(H, W, 3)
             n += 1
     finally:
         p.stdout.close()
@@ -74,23 +90,39 @@ def own_rows(img):
         else:
             merged.append(b)
     rows = [(a, b) for a, b in merged
-            if b - a >= MIN_BAND_H and prof[a:b].sum() >= MIN_ROW_PIXELS]
+            if b - a >= MIN_BAND_H and prof[a:b].sum() >= MIN_ROW_PIXELS
+            and b < H - 2]           # a row cut off by the crop's bottom edge
     return mask, rows
 
 
+FP_X0 = 0.50             # weapon icon + victim: a revived victim killed again with
+                         # a different gun must not match the earlier row
+
+
 def _fp_at(img, c):
-    strip = img[max(0, c - 9):min(H, c + 9), int(W * 0.78):]
+    strip = img[max(0, c - 9):min(H, c + 9), int(W * FP_X0):]
     g = cv2.cvtColor(strip, cv2.COLOR_BGR2GRAY)
-    v = cv2.resize(g, (96, 16), interpolation=cv2.INTER_AREA).astype(np.float32).ravel()
+    v = cv2.resize(g, (200, 16), interpolation=cv2.INTER_AREA).astype(np.float32).ravel()
     v -= v.mean()
     n = np.linalg.norm(v)
     return v / n if n else v
 
 
 def fingerprint(img, band):
-    """Victim-end thumbnails at a few vertical offsets around the row centre."""
+    """Weapon + victim thumbnails at a few vertical offsets around the row centre."""
     c = (band[0] + band[1]) // 2     # rows are ~27 px apart: keep the strip tight
     return np.stack([_fp_at(img, c + d) for d in SHIFTS])
+
+
+def says_me(img, band) -> bool:
+    """True if the row's killer name is "Me" (you), not a spectated teammate."""
+    c = (band[0] + band[1]) // 2
+    hsv = cv2.cvtColor(img[max(0, c - 26):min(H, c + 26), : int(W * 0.75)], cv2.COLOR_BGR2HSV)
+    text = cv2.inRange(hsv, WHITE_LO, WHITE_HI)
+    if text.shape[0] < ME_TEMPLATE.shape[0]:
+        return False
+    score = cv2.matchTemplate(text, ME_TEMPLATE, cv2.TM_CCOEFF_NORMED).max()
+    return float(score) >= ME_MIN
 
 
 def _best(fp, pool, idx):
@@ -98,11 +130,22 @@ def _best(fp, pool, idx):
                default=(-1.0, None), key=lambda x: x[0])
 
 
+def _merge(times):
+    out = []
+    for k in times:
+        if not out or k - out[-1] >= MERGE_S:
+            out.append(k)
+    return out
+
+
 def detect(clip: str):
-    """Return (kill times in seconds, debug shots [(t, img, mask)])."""
-    kills, shots = [], []
-    seen = []            # confirmed rows: [last_seen_t, fp]
-    pending = []         # first sightings: [first_t, last_t, fp, img, mask]
+    """Return (your kill times, spectated-teammate kill times, debug shots).
+
+    Debug shots are (t, img, mask, is_me) for every confirmed outlined row.
+    """
+    events = []          # {"t", "me", "img", "mask"} per confirmed outlined row
+    seen = []            # confirmed rows: [last_seen_t, fp, event]
+    pending = []         # first sightings: [first_t, last_t, fp, img, mask, me]
     step = 1.0 / FPS
     for t, img in frames(clip):
         mask, rows = own_rows(img)
@@ -113,28 +156,32 @@ def detect(clip: str):
             score, s = _best(fp, seen, 1)
             if score >= MATCH:
                 s[0], s[1] = t, fp
+                # rows sliding in show no name yet: any later "Me" sighting counts
+                if not s[2]["me"] and says_me(img, band):
+                    s[2]["me"] = True
                 continue
+            me = says_me(img, band)
             score, p = _best(fp, pending, 2)
             if score >= MATCH:
                 pending.remove(p)
-                seen.append([t, fp])
-                kills.append(round(p[0], 2))
-                shots.append((p[0], p[3], p[4]))
+                ev = {"t": round(p[0], 2), "me": me or p[5], "img": p[3], "mask": p[4]}
+                events.append(ev)
+                seen.append([t, fp, ev])
             else:
-                pending.append([t, t, fp, img, mask])
-    merged = []
-    for k in kills:
-        if not merged or k - merged[-1] >= MERGE_S:
-            merged.append(k)
-    return merged, shots
+                pending.append([t, t, fp, img, mask, me])
+    kills = _merge([e["t"] for e in events if e["me"]])
+    spectated = _merge([e["t"] for e in events if not e["me"]])
+    shots = [(e["t"], e["img"], e["mask"], e["me"]) for e in events]
+    return kills, spectated, shots
 
 
 def debug_sheet(shots, path: Path):
-    """Grid of (crop over mask) tiles, one per detected kill, labelled with time."""
+    """Grid of (crop over mask) tiles, one per outlined row, labelled ME or SPEC."""
     tiles = []
-    for t, img, mask in shots[:12]:
+    for t, img, mask, me in shots[:12]:
         tile = np.vstack([img, cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR)])
-        cv2.putText(tile, f"{t:.2f}s", (8, 30), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
+        label, colour = (f"{t:.2f}s ME", (0, 200, 0)) if me else (f"{t:.2f}s SPEC", (0, 0, 255))
+        cv2.putText(tile, label, (8, 30), cv2.FONT_HERSHEY_SIMPLEX, 1, colour, 2)
         tiles.append(cv2.resize(tile, (400, 300)))
     if not tiles:
         return
@@ -154,10 +201,11 @@ def main():
     if a.debug:
         out.mkdir(parents=True, exist_ok=True)
     for clip in a.clips:
-        kills, shots = detect(clip)
+        kills, spectated, shots = detect(clip)
         if a.debug:
             debug_sheet(shots, out / f"{Path(clip).stem}-kills.jpg")
-        print(json.dumps({"clip": Path(clip).name, "kills": kills}), flush=True)
+        print(json.dumps({"clip": Path(clip).name, "kills": kills,
+                          "spectated": spectated}), flush=True)
 
 
 if __name__ == "__main__":
