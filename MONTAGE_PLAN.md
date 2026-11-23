@@ -8,8 +8,8 @@ pipeline rather than by hand-editing.
 
 | Phase | State |
 |---|---|
-| M0 detect | **done**, one open issue: the chevron check drops 21 real kills along with 7 fakes (see "M0 known issue"); 329 kills now, 347 before |
-| M1 plays | **done**: 199 plays / 324 kills in `out/plays.json`, top 20 checked on `out/storyboard.jpg` |
+| M0 detect | **done**: 338 kills; the chevron check removes all 8 teammate rows found and costs 1 real kill (see "M0 known issue") |
+| M1 plays | **done**: 204 plays / 334 kills in `out/plays.json`, top 20 checked on `out/storyboard.jpg` |
 | M2 labels | **done**: badge, weapon, agent, headshot for every kill (`out/labels.json`); 45 rows still without a weapon name |
 | M3 select | **next** |
 | M4–M5 | not started |
@@ -97,32 +97,36 @@ As built:
   ≤ 0.74. Drops 3 kills: the Packet Loss clip (one of its two extras),
   `2025.07.20 23.20.28` @58.25 and `2025.11.15 00.19.53` @48.25 (two new finds:
   "→ Jett" / "→ JoeMonster" repeated, same badge).
-- Result: **209 plays / 344 kills**: 128×1K, 44×2K, 24×3K, 9×4K, 4×5K.
+- Result on the pre-chevron run: 209 plays / 344 kills. On the current run
+  (with M2 labels, which also drop repeated badges): **204 plays / 334 kills**:
+  124×1K, 44×2K, 24×3K, 10×4K, 2×5K.
 
-Storyboard check (top 20): ranking, segment times and row strips all look right, except:
+First storyboard check (pre-chevron run, top 20), now resolved: the ranking, segment times and row strips all looked right, except:
 - **#1 `2025.04.29 - 17.09.44` @80.00 is a false 5K (really 2K).** Three of its
   rows are teammates' kills ("Clove → Omen", "KAALU → Sova", "Clove → Jett")
   counted because an orange wall behind the see-through feed passed the
   outline test. The outline hue in the saved rows doesn't separate them (20–22,
-  same as many real rows), so this needs a detector fix (below), not an M1 filter.
-- #4 (Packet Loss clip) still holds one duplicate (23.0 / 24.25 "IV → Ankan":
-  the overlay covers the name). Veto it in M3.
+  same as many real rows), so this needed a detector fix (below), not an M1 filter. Fixed.
+- #4 (Packet Loss clip) still held one duplicate (23.0 / 24.25 "IV → Ankan":
+  the overlay covers the name). Now dropped by M2's repeated-badge rule.
 - #6 shows the same row twice: two kills first seen at 26.0 s share one saved
   row image (the known `out/rows/` filename clash). Both kills are real.
 
-**M0 known issue: fixed, but the fix costs real kills (open).** Commit 80bdb8a
-requires the outline's chevron at a kill row's left end. Rerun against the
-previous run (`out-v2/`, 347 kills): 28 kills dropped, of which only **7 were
-teammates' rows** (the false 5K in `2025.04.29 17.09.44`, plus Raze / Jett /
-D34D rows over orange walls). The other **21 were your real kills**, often rows
-whose chevron is covered by an assist portrait or the III–V badge, including
-the V of the `2025.03.22` ace and the V in `2025.07.17 16.29.50`. Neither the
-chevron's shape match nor the portrait tile's colour separates the two groups
-(measured on the saved rows). Options:
-- revert to the pre-chevron detector and veto the ~7 fakes in M3 (`vetoes.txt`);
-- or find a better test (e.g. compare the outline with the background in the
-  gap just above the row, in the full frame), then rerun `highlights.batch`.
-Until then `out/` holds the chevron run (329 kills) and `out-v2/` the previous one.
+**M0 known issue: fixed.** A kill row must show the outline's chevron (the
+point left of your portrait). The first version (80bdb8a) measured the tip
+against the *earlier* of the two outline lines' starts. That line often picks up
+the assist portraits or badge left of the row, so many real rows failed (21
+kills lost; that run is kept in `out-chevron1/`). Measuring against the *later*
+start, with the tip ≥ 6 px out, separates them on all 343 saved rows of the
+pre-chevron run (332/334 real rows ≥ 8 px out, 7/8 fakes ≤ 0). Full rerun against `out-v2/`
+(pre-chevron, 347 kills) → **338 kills**:
+- removed all **8 teammate rows** seen: 3 in the false 5K (`2025.04.29 17.09.44`),
+  Raze (`2025.04.14` @68), Jett (`2025.06.07` @0.25), 3 × D34D (`2025.06.09 03.28.55`);
+- lost **1 real kill**: "Me → WIZARD" (`2025.04.14 02.02.12` @71.25), on a
+  background that is yellow over the whole crop, so no outline can be seen;
+- one kill found 1.25 s later ("IV → Sova", `2025.04.14` 85.5 → 86.75).
+The new storyboard's top 20 hold only your own rows. `out-v2/` keeps the
+pre-chevron run.
 
 Original spec:
 Input: `out/kills.jsonl` (+ `out/rows/` later for M2 scores). Output: `plays.json`.
