@@ -10,6 +10,8 @@ The outline is on your end of the row whether you killed or died, and your name
 varies ("Me", or your account name), so rows are told apart by layout instead:
 a kill is teal (your team) then red, outlined at the left; a death is red then
 teal, outlined at the right. Anything else (a bush, a yellow portrait) is ignored.
+A kill row must also show the outline's chevron at its left end, which a
+teammate's see-through row over an orange wall can't fake.
 
 usage: python -m highlights.killfeed CLIP [CLIP ...] [--out DIR] [--debug]
 """
@@ -52,6 +54,13 @@ EDGE_HI = np.array([40, 255, 255], np.uint8)
 EDGE_TOP, EDGE_BOT = (-1, 4), (-3, 2)   # where the lines sit vs. the slot's top/bottom y
 EDGE_MIN_PX = 80
 EDGE_CONTRAST = 1.8
+# Your kill rows end in a chevron at the left ("<" before your portrait): at the
+# row's middle the outline reaches further left than along its edges. A
+# teammate's see-through row over an orange wall blends to the same yellow-green
+# and can fake both edge lines, but not the point. Measured from the later of
+# the two lines' starts (the other can pick up icons left of the row): on all
+# 343 saved rows, 332/334 real rows have the tip >= 8 px out, 7/8 fakes <= 0.
+CHEVRON_PX = 6
 WHITE_LO = np.array([0, 0, 200], np.uint8)
 WHITE_HI = np.array([179, 70, 255], np.uint8)
 
@@ -124,7 +133,9 @@ def kind(hsv, yellow, y0) -> str | None:
     # judge colour order only over the row's own span: the background beside a
     # see-through row can be any colour (a red wall left of the row, say)
     if _before(teal, red, x0, W):        # you (outlined, left) killed red
-        return "kill"
+        tip = np.nonzero(yellow[c - 4:c + 5].any(axis=0))[0]
+        start = max(top[0], bot[0])
+        return "kill" if len(tip) and tip.min() <= start - CHEVRON_PX else None
     if _before(red, teal, 0, x1 + 1):    # red killed you (outlined, right)
         return "death"
     return None
