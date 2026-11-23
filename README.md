@@ -59,6 +59,17 @@ into `labels/<kind>/<Name>__<n>.png` and rerun. `--sheets` writes a contact
 sheet per label to `out/labels/` for checking by eye. Run it before
 `highlights.plays`, which adds the labels to each play and its score.
 
+## Pick the plays for each video
+
+```powershell
+.venv\Scripts\python -m highlights.select --clips "C:\path\to\clips"
+```
+
+Each `[[montage]]` in `montages.toml` picks plays by score, kills, multi-kill
+badge, weapon, agent or date, up to a count or a length, and orders them.
+Writes `out/montages/<name>.json` plus a storyboard per montage. Leave a play
+out by adding its id to `vetoes.txt`. The keys are listed at the top of `montages.toml`.
+
 ## How it works
 
 1. ffmpeg samples the top-right kill-feed corner at 4 fps. The crop is sized
@@ -93,5 +104,6 @@ Known gaps / next:
 - [x] Rows count as yours by layout and outline, under any in-game name.
 - [x] Batch a whole folder (`highlights.batch`).
 - [x] Read the multi-kill badge (III–V), weapon, agent and headshots (`highlights.labels`).
+- [x] Pick plays per video from `montages.toml` (`highlights.select`).
 - [ ] Cut 1080p60 SDR segments around kill clusters (letterbox 16:10 clips).
 - [ ] Assemble the montage with music.

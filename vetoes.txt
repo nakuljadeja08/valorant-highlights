@@ -1,0 +1,7 @@
+# Plays to leave out, one per line, by play id (from out/montages/*.json or a
+# storyboard label). A bare id is vetoed everywhere; prefix it with a montage
+# name and ": " to veto it in that video only. Comments: a line starting with
+# "#", or anything after " # ".
+#
+#   Valorant 2025.05.10 - 03.38.00.03.DVR#75.00            # everywhere
+#   shorts: Valorant 2025.05.10 - 03.38.00.03.DVR#75.00    # just the Shorts

@@ -9,10 +9,11 @@ pipeline rather than by hand-editing.
 | Phase | State |
 |---|---|
 | M0 detect | **done**: 338 kills; the chevron check removes all 8 teammate rows found and costs 1 real kill (see "M0 known issue") |
-| M1 plays | **done**: 204 plays / 334 kills in `out/plays.json`, top 20 checked on `out/storyboard.jpg` |
+| M1 plays | **done**: 201 plays / 331 kills in `out/plays.json`, top 20 checked on `out/storyboard.jpg` |
 | M2 labels | **done**: badge, weapon, agent, headshot for every kill (`out/labels.json`); 45 rows still without a weapon name |
-| M3 select | **next** |
-| M4–M5 | not started |
+| M3 select | **done**: 5 montages from `montages.toml` → `out/montages/`, storyboards checked |
+| M4 render | **next** |
+| M5 publish | not started |
 
 ## Pipeline
 
@@ -24,9 +25,9 @@ clips ─▶ M0 detect ─▶ kills.jsonl + row crops      (done: highlights.bat
            │
         M2 labels ─▶ agent / weapon / badge per kill (cluster, name once)  (done)
            │
-        M3 select ─▶ one play list per video, from montages.toml   ◀ next
+        M3 select ─▶ one play list per video, from montages.toml   (done)
            │
-        M4 render ─▶ normalized segments ─▶ assembled montage .mp4
+        M4 render ─▶ normalized segments ─▶ assembled montage .mp4   ◀ next
            │
         M5 publish ─▶ YouTube (+ Shorts) ─▶ embed on portfolio
 ```
@@ -208,7 +209,51 @@ Still open (small):
   Fix in `batch.py` (add the slot to the name) at the next full rerun.
 - Name the remaining weapon clusters.
 
-### M3 — selection (what goes in which video)
+### M3 — selection (done)
+
+```powershell
+.venv\Scripts\python -m highlights.select --clips "C:\Users\nakul\Videos\Valorant"
+```
+Takes seconds. Reads `out/plays.json`, `montages.toml` and `vetoes.txt` (both
+committed, at the repo root) and writes `out/montages/<name>.json` (the play
+list M4 renders, in order, with `aspect` / `music` passed through) plus
+`out/montages/<name>.jpg` (storyboard, numbered in play order).
+
+As built:
+- **Pick keys** (all AND, then best by score): `top`, `length` (best plays in
+  score order until the next one doesn't fit; skipping ahead only added
+  1-second filler), `min_kills` / `max_kills`, `min_badge` (4 = round 4K,
+  5 = ace), `min_score`, `weapon`, `agent`, `from` / `to` (date prefix). The
+  key reference is at the top of `montages.toml`.
+- `weapon` is strict: every kill must have that weapon *named*. An unnamed
+  weapon was often another gun (a Sheriff burst opened with an Outlaw-like rifle).
+  `agent` ignores kills whose portrait wasn't read (one agent per clip).
+- **Order:** `build` (default: open with the 2nd best, rise, end on the best),
+  `score`, or `date`.
+- **Vetoes:** `vetoes.txt`, one play id per line; `<montage>: <id>` vetoes in
+  one video only. Ids contain `#`, so comments are whole lines or after ` # `.
+  Unknown montages or ids are warned about (a play id changes if its first
+  kill does, e.g. after a detector rerun).
+- **M1 change found here:** kills first seen in the clip's first second are
+  dropped (3 plays at 0.0 s): the row was already on screen, so the shot
+  happened before the recording.
+
+The five montages in `montages.toml`, all checked on their storyboards:
+
+| Montage | Pick | Plays | Kills | Footage |
+|---|---|---|---|---|
+| `best-of` | `length = "3m30s"` | 17 | 65 | 3m28s |
+| `aces-and-4ks` | `min_badge = 4, min_kills = 2` | 30 | 94 | 5m05s |
+| `sheriff` | `weapon = "Sheriff"` | 16 | 24 | 1m33s |
+| `cypher` | `agent = "Cypher", min_kills = 2` | 18 | 48 | 2m44s |
+| `shorts` | `top = 10, min_kills = 3`, 9:16 | 10 | 42 | 2m06s |
+
+Footage is the sum of segments, before M4's crossfades. Naming the 45 unnamed
+weapons (M2) could add Sheriff/Marshal plays. `best-of` and `aces-and-4ks` share
+most of their plays; tighten one of them (e.g. `best-of` `max_kills = 3`) if
+the videos feel repetitive.
+
+Original spec:
 Montages are declared in `montages.toml`, so a new video is a few lines, not code:
 
 ```toml
