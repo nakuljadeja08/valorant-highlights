@@ -84,18 +84,32 @@ play, in order) so plays can be vetoed in `vetoes.txt` without re-running.
   detector (this pipeline is the portfolio piece, not just the video).
 - On the copilot site it ships from `release` only, previewed first.
 
+## What the footage holds (M0 run, all 100 clips)
+
+- **347 kills** in 100 clips; 97 clips have at least one. The 3 without: a clip
+  where you die early and spectate, one with only your death, one menu screen.
+- Kills per clip: 0×3, 1×3, 2×17, 3×26, 4×31, 5×14, 6×4, 7×2.
+- Grouped into plays (kills ≤ 6 s apart): **209 plays**: 126 singles, 46 doubles,
+  24 triples, 9 quads, 3 five-kill plays, 1 six-kill play. (A play is a burst of
+  kills, not a round: the II–V badge from M2 gives the round count.)
+- By era: Dec 2024–Mar 2025: 9 clips / 40 kills; Apr–Jul 2025 (HDR): 86 clips /
+  292 kills; Aug–Nov 2025: 5 clips / 15 kills.
+- Known overcount: the Dec 2024 clips show a "Packet Loss" overlay over the lower
+  feed rows, which caused 2 duplicate kills in one clip (7 reported, 5 real).
+  The storyboard veto step (M3) catches these.
+
 ## Splitting into several videos
 
-Candidate split, to be confirmed with the M1/M2 numbers:
+Candidate split (numbers above; agent/weapon splits wait on M2 labels):
 
 | Video | Picks | Why |
 |---|---|---|
 | **Best of** (3–4 min) | top ~20 plays by score | the one to embed on the portfolio |
-| **Aces & 4Ks** | plays with ≥ 4 kills | short, highest-impact |
+| **Aces & 4Ks** | plays with ≥ 4 kills (13 today) | short, highest-impact (~3 min) |
 | **One per main agent** | by agent label | only for agents with enough plays |
 | **One per weapon** (Sheriff / Operator…) | by weapon label | fun angle, if there's enough footage |
 | **Shorts** | best single plays, 9:16 | reach; each is 10–20 s |
-| **By era** | Dec 2024–Apr 2025 / Apr–Jul 2025 / Nov 2025 | "progress" video, optional |
+| **By era** | Dec 2024–Mar 2025 / Apr–Jul 2025 / Aug–Nov 2025 | "progress" video, optional; Apr–Jul has 86 of 100 clips |
 
 A play may appear in several videos (e.g. the best-of and the agent video),
 but never twice in one.

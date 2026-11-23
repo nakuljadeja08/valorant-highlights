@@ -33,13 +33,13 @@ def probe(clip: Path) -> dict:
 def run_one(clip: str, out: str) -> dict:
     clip, out = Path(clip), Path(out)
     t0 = time.time()
-    kills, spectated, shots, rows = detect(str(clip))
+    kills, deaths, shots, rows = detect(str(clip))
     debug_sheet(shots, out / "sheets" / f"{clip.stem}.jpg")
     for t, img in rows.items():
         cv2.imwrite(str(out / "rows" / f"{clip.stem}@{t:06.2f}.png"), img)
     return {"clip": clip.name, **probe(clip),
             "hdr": color_transfer(str(clip)) in ("smpte2084", "arib-std-b67"),
-            "kills": kills, "spectated": spectated,
+            "kills": kills, "deaths": deaths,
             "secs": round(time.time() - t0, 1)}
 
 

@@ -1,7 +1,8 @@
 .venv/
 __pycache__/
 *.pyc
-out/
+out*/
+*.log
 # never commit footage or renders
 *.mp4
 *.mkv

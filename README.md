@@ -20,34 +20,48 @@ python -m venv .venv
 ```
 
 Prints one JSON line per clip, e.g.
-`{"clip": "...", "kills": [12.5, 15.5, 20.5, 24.0, 58.75], "spectated": []}`.
-`spectated` lists outlined rows that weren't yours (a teammate you were
-watching after you died). With `--debug`, writes `out/<clip>-kills.jpg`: one
-tile per outlined row, labelled ME or SPEC, so you can check each hit by eye.
+`{"clip": "...", "kills": [12.5, 15.5, 20.5, 24.0, 58.75], "deaths": [63.5]}`.
+With `--debug`, writes `out/<clip>-kills.jpg`: one tile per row it counted,
+labelled KILL or DEATH, so you can check each hit by eye.
+
+Whole folder (parallel, resumable; one JSON line per clip in `out/kills.jsonl`,
+plus each kill's feed row in `out/rows/` and a sheet per clip in `out/sheets/`):
+
+```powershell
+.venv\Scripts\python -m highlights.batch "C:\path\to\clips" --out out --workers 4
+```
 
 ## How it works
 
 1. ffmpeg samples the top-right kill-feed corner at 4 fps. The crop is sized
    from the screen height (the HUD scales with height), so 16:9 and 16:10
    clips come out at the same scale. HDR10 clips are tone-mapped to SDR first.
-2. Your own kill rows have a yellow-green outline; an HSV mask splits into one
-   horizontal band per row.
-3. Each row is fingerprinted by its weapon icon and victim. A row is a new kill
-   when it shows in two consecutive frames and matches nothing seen in the
-   last 1.5 s, so scrolling and flickering rows aren't double-counted, but a
-   revived enemy killed again still counts twice.
-4. The killer name is template-matched against `highlights/assets/me.png`.
-   Rows that never read "Me" are a spectated teammate's and go to `spectated`.
+2. At that scale the feed is a fixed grid of row slots. A slot holds one of
+   *your* rows when it has the yellow-green outline: a line along both the
+   top and bottom edge, lined up, bright and clearly yellower than the row's
+   inside. That rules out yellow portraits (Killjoy) and foliage behind the
+   see-through feed.
+3. Your name doesn't matter ("Me", or your account name): the row's colours
+   do. Teal (your team) left of red, outlined at the left, is a kill; red left
+   of teal, outlined at the right, is your death. A teal-on-teal row (an
+   ability killing a teammate) is neither.
+4. Each row is fingerprinted by the white text and icons of its weapon and
+   victim, which don't change with the background. A row counts once it shows
+   in two consecutive frames. Rows only scroll up, so a match in the same or a
+   higher slot is the same row seen again; an identical row in a lower slot is
+   a new kill (a revived enemy killed again with the same gun).
 
 ## Status
 
-Checked by hand on 3 clips (SDR 16:10, HDR 16:9, SDR 16:9): 8/8 real kills
-at the right times, including a 5-kill ace with a revived enemy killed twice;
-0 false positives; the spectated teammate's kill is reported separately.
+Checked by hand on 7 clips (SDR and HDR, 16:9 and 16:10, three different
+in-game names): 26/26 kills at the right times, 0 false kills, including an
+ace, a Clove revived and killed twice, and two rows that land in the same
+frame. Deaths are best-effort (1 of 3 visible deaths found): the outline on
+a death row is short and often below the line-length threshold.
 
 Known gaps / next:
-- [x] Spectating after death no longer counts as your kill.
+- [x] Rows count as yours by layout and outline, under any in-game name.
+- [x] Batch a whole folder (`highlights.batch`).
 - [ ] Read the multi-kill badge (II–V) to rank highlights.
-- [ ] Batch a whole folder to `kills.json`.
 - [ ] Cut 1080p60 SDR segments around kill clusters (letterbox 16:10 clips).
 - [ ] Assemble the montage with music.
