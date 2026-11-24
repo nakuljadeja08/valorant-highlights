@@ -13,7 +13,7 @@ pipeline rather than by hand-editing.
 | M2 labels | **done**: badge, weapon, agent, headshot for every kill (`out/labels.json`); 45 rows still without a weapon name |
 | M3 select | **done**: 5 montages from `montages.toml` → `out/montages/`, storyboards checked |
 | M4 render | **done except music**: all five montages render with slow-mo, title and outro cards; music and beat sync wait for tracks |
-| M5 publish | not started |
+| M5 publish | **kits ready**: titles, descriptions with chapters, tags and thumbnails in `out/publish/`; portfolio write-up in `docs/how-it-works.md`; uploading is yours |
 
 ## Pipeline
 
@@ -356,7 +356,37 @@ Original spec:
    (beat times from the track), title card + outro.
 3. **Shorts**: 9:16 centre crop with the kill feed overlaid at the top, one play per Short.
 
-### M5 — publish
+### M5 — publish (kits ready; uploading is yours)
+
+```powershell
+.venv\Scripts\python -m highlights.publish
+```
+Writes an upload kit per video to `out/publish/<name>/`, all to paste by hand into YouTube Studio:
+- `title.txt` and `description.txt`. The description has one **chapter** per
+  play, timed from the render's real timeline (matches the file to 0.1 s) and
+  labelled from M2, e.g. "Ace · Vandal · Jett".
+  - YouTube ignores chapters under 10 s, so a short play joins the chapter
+    before it ("(+1 more)").
+  - Every video gets 9–21 chapters, starting at 0:00.
+- `tags.txt`: from the plays' agents and weapons.
+- `thumbnail.jpg`, 1280×720: the best play's shot (a quarter into its slow-mo),
+  with its headline ("ACE", "4K") big and the video's title small.
+  - Each video gets a different play, picked in `montages.toml` order.
+  - The middle of the slow-mo was too late: a "LOST" round banner, or the
+    grey death screen.
+- `shorts/NN.txt`: title (`Ace · Vandal · Jett | VALORANT #Shorts`) and description per Short.
+
+The portfolio's "how it works" section is in `docs/how-it-works.md`: the
+pipeline, the rules that matter (outline, chevron, fingerprints, duplicates),
+the numbers, and the lessons. The portfolio site itself isn't in this repo.
+
+To do (by you):
+- Upload each `out/renders/*.mp4` (and the Shorts) with its kit, and pick the visibility.
+- Embed the best-of on the portfolio, with `docs/how-it-works.md` as its
+  write-up. On the copilot site it ships from `release` only, previewed first.
+- Music (M4) if you want it before uploading: YouTube Audio Library / royalty-free only.
+
+Original spec:
 - Upload by hand at first (or a YouTube Data API script later; you sign in via OAuth).
 - Music: YouTube Audio Library / royalty-free only, or Content ID will claim it.
 - Portfolio: embed the best-of video, plus a short "how it works" section on the
