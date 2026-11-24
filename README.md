@@ -83,6 +83,17 @@ play for a montage with `aspect = "9:16"`. HDR clips are tone-mapped on the GPU
 (Vulkan; `--tonemap zscale` for the CPU). Each play's footage is cached in
 `out/segments/`, so re-rendering after a change is fast.
 
+## Prepare the uploads
+
+```powershell
+.venv\Scripts\python -m highlights.publish
+```
+
+Writes `out/publish/<name>/`: a title, a description with one chapter per
+play, tags, and a thumbnail for each video, plus a title and description per
+Short. Nothing is uploaded; paste them into YouTube Studio. A longer write-up
+of the pipeline is in `docs/how-it-works.md`.
+
 ## How it works
 
 1. ffmpeg samples the top-right kill-feed corner at 4 fps. The crop is sized
@@ -121,4 +132,5 @@ Known gaps / next:
 - [x] Cut 1440p60 SDR segments around each play (pillarbox 16:10 clips) and
       assemble them with crossfades; Shorts in 9:16 (`highlights.render`).
 - [x] 2× slow-mo on each play's last kill; title and outro cards.
+- [x] Upload kits: titles, chaptered descriptions, tags, thumbnails (`highlights.publish`).
 - [ ] Music and beat-synced cuts.
