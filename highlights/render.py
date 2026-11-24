@@ -80,32 +80,98 @@ TONEMAPS = {"placebo": PLACEBO, "zscale": TONEMAP}
 tonemap = "placebo"
 
 
-def sdr(play: dict) -> str:
-    """Filter prefix that gives SDR BT.709 frames at a constant 60 fps."""
-    tm = TONEMAPS[tonemap] + "," if play["hdr"] else ""
-    return f"{tm}fps={FPS}"
-
-
 def hw(play: dict) -> list[str]:
     """ffmpeg options the play's filters need (a Vulkan device for libplacebo)."""
     return ["-init_hw_device", "vulkan"] if play["hdr"] and tonemap == "placebo" else []
 
 
-def segment(play: dict, clips: Path, cache: Path, enc: str) -> Path:
-    """The play's footage as a 1440p60 SDR intermediate (cached by clip, times
-    and, for HDR, the tone-mapping)."""
+# Slow-mo: the moment of a play's last kill plays at half speed. The source runs
+# at ~120 fps, so half speed still shows ~60 real frames a second. The kill-feed
+# row shows 0.25-1 s after the shot, so the window starts SLOW_BEFORE_S before it.
+SLOW_BEFORE_S, SLOW_AFTER_S, SLOW = 1.25, 0.25, 2
+
+
+def slow_window(play: dict) -> tuple[float, float] | None:
+    """(from, to) in seconds from the segment start, or None if it doesn't fit."""
+    k = play["kills"][-1] - play["start"]
+    s0, s1 = max(0.1, k - SLOW_BEFORE_S), min(play["end"] - play["start"] - 0.1, k + SLOW_AFTER_S)
+    return (round(s0, 3), round(s1, 3)) if s1 - s0 >= 0.5 else None
+
+
+def footage(play: dict, slowmo: bool) -> tuple[str, float]:
+    """filter_complex text from [0:v][0:a] to [vs][as]: SDR BT.709 at a constant
+    60 fps, 48 kHz audio, with the last kill slowed. Returns (graph, duration)."""
+    dur = play["end"] - play["start"]
+    tm = TONEMAPS[tonemap] + "," if play["hdr"] else ""
+    win = slow_window(play) if slowmo else None
+    if not win:
+        return f"[0:v]{tm}fps={FPS}[vs];[0:a]aresample=48000:async=1[as]", dur
+    s0, s1 = win
+    # pitch drops with the speed (asetrate), the usual slow-mo sound
+    g = [f"[0:v]{tm}split=3[v1][v2][v3]",
+         f"[v1]trim=0:{s0},setpts=PTS-STARTPTS[w1]",
+         f"[v2]trim={s0}:{s1},setpts={SLOW}*(PTS-STARTPTS)[w2]",
+         f"[v3]trim={s1},setpts=PTS-STARTPTS[w3]",
+         f"[w1][w2][w3]concat=n=3:v=1:a=0,fps={FPS}[vs]",
+         "[0:a]aresample=48000:async=1,asplit=3[b1][b2][b3]",
+         f"[b1]atrim=0:{s0},asetpts=PTS-STARTPTS[c1]",
+         f"[b2]atrim={s0}:{s1},asetpts=PTS-STARTPTS,asetrate={48000 // SLOW},"
+         f"aresample=48000[c2]",
+         f"[b3]atrim={s1},asetpts=PTS-STARTPTS[c3]",
+         "[c1][c2][c3]concat=n=3:v=0:a=1[as]"]
+    return ";".join(g), dur + (SLOW - 1) * (s1 - s0)
+
+
+def segment(play: dict, clips: Path, cache: Path, enc: str, slowmo: bool = True) -> Path:
+    """The play's footage as a 1440p60 SDR intermediate (cached by clip, times,
+    slow-mo and, for HDR, the tone-mapping)."""
     stem = Path(play["clip"]).stem
     tm = f"-{tonemap}" if play["hdr"] else ""
-    path = cache / f"{stem}@{play['start']:.2f}-{play['end']:.2f}{tm}.mp4"
+    win = slow_window(play) if slowmo else None
+    sm = f"-slow{win[0]:.2f}-{win[1]:.2f}" if win else ""
+    path = cache / f"{stem}@{play['start']:.2f}-{play['end']:.2f}{tm}{sm}.mp4"
     if path.exists():
         return path
-    vf = (f"{sdr(play)},scale={W}:{H}:force_original_aspect_ratio=decrease"
-          f":out_color_matrix=bt709:out_range=tv,pad={W}:{H}:-1:-1:black,setsar=1")
+    graph, _ = footage(play, slowmo)
+    fc = (f"{graph};[vs]scale={W}:{H}:force_original_aspect_ratio=decrease"
+          f":out_color_matrix=bt709:out_range=tv,pad={W}:{H}:-1:-1:black,setsar=1[v]")
     tmp = path.with_suffix(".part.mp4")
     run([tool("ffmpeg"), "-v", "error", "-y", *hw(play), "-ss", f"{play['start']:.3f}",
-         "-i", str(clips / play["clip"]), "-t", f"{play['end'] - play['start']:.3f}",
-         "-vf", vf, "-af", "aresample=48000:async=1", *ENCODERS[enc]["mid"], *COLOR, *AUDIO,
-         "-movflags", "+faststart", str(tmp)])
+         "-t", f"{play['end'] - play['start']:.3f}",   # an input limit: slow-mo makes the output longer
+         "-i", str(clips / play["clip"]),
+         "-filter_complex", fc, "-map", "[v]", "-map", "[as]",
+         *ENCODERS[enc]["mid"], *COLOR, *AUDIO, "-movflags", "+faststart", str(tmp)])
+    tmp.replace(path)
+    return path
+
+
+# Title / outro cards: plain text on a dark background, silent.
+CARD_S = 2.5
+CARD_BG = "0x111418"
+FONT = "C\\:/Windows/Fonts/bahnschrift.ttf"   # ffmpeg filter syntax: ':' escaped
+
+
+def card(lines: list[str], cache: Path, enc: str) -> Path:
+    """A CARD_S-second 1440p60 card: a big first line, smaller lines below."""
+    import hashlib
+    key = hashlib.sha1("\n".join(lines).encode()).hexdigest()[:10]
+    path = cache / f"card-{key}.mp4"
+    if path.exists():
+        return path
+    draws = []
+    for i, text in enumerate(lines):
+        tf = cache / f"card-{key}-{i}.txt"     # text from a file: no escaping trouble
+        tf.write_text(text, encoding="utf-8")
+        size, y = (120, "(h/2)-150") if i == 0 else (54, f"(h/2)+{10 + 80 * (i - 1)}")
+        draws.append(f"drawtext=fontfile='{FONT}':textfile='{tf.as_posix()}':fontsize={size}"
+                     f":fontcolor=white:x=(w-text_w)/2:y={y}")
+    vf = ",".join(draws + [f"drawbox=x=(iw-360)/2:y=ih/2-12:w=360:h=6:color=white@0.8:t=fill",
+                           "format=yuv420p"])
+    tmp = path.with_suffix(".part.mp4")
+    run([tool("ffmpeg"), "-v", "error", "-y",
+         "-f", "lavfi", "-i", f"color=c={CARD_BG}:s={W}x{H}:r={FPS}:d={CARD_S}",
+         "-f", "lavfi", "-i", f"anullsrc=r=48000:cl=stereo:d={CARD_S}",
+         "-vf", vf, "-shortest", *ENCODERS[enc]["mid"], *COLOR, *AUDIO, str(tmp)])
     tmp.replace(path)
     return path
 
@@ -144,20 +210,21 @@ def assemble(segs: list[Path], music: Path | None, dest: Path, enc: str):
     return total
 
 
-def short(play: dict, clips: Path, dest: Path, enc: str):
+def short(play: dict, clips: Path, dest: Path, enc: str, slowmo: bool = True):
     """One 9:16 Short: the kill feed enlarged on top, the screen's centre below."""
     feed = (f"crop=ih*{FEED_X_W}:ih*{FEED_Y1 - FEED_Y0}:iw-ih*{FEED_X_W}:ih*{FEED_Y0},"
             f"scale={SHORT_W}:{FEED_H}")
     game = (f"crop=ih*{SHORT_W / GAME_H:.5f}:ih,scale={SHORT_W}:{GAME_H}")
-    fc = (f"[0:v]{sdr(play)},scale=out_color_matrix=bt709:out_range=tv,split[a][b];"
+    graph, dur = footage(play, slowmo)
+    fc = (f"{graph};[vs]scale=out_color_matrix=bt709:out_range=tv,split[a][b];"
           f"[a]{feed}[feed];[b]{game}[game];[feed][game]vstack,setsar=1,"
-          f"fade=t=in:d=0.3,fade=t=out:st={play['end'] - play['start'] - 0.4:.3f}:d=0.4[v]")
+          f"fade=t=in:d=0.3,fade=t=out:st={dur - 0.4:.3f}:d=0.4[v];[as]{LOUDNESS}[ao]")
     tmp = dest.with_suffix(".part.mp4")
     run([tool("ffmpeg"), "-v", "error", "-y", *hw(play), "-ss", f"{play['start']:.3f}",
-         "-i", str(clips / play["clip"]), "-t", f"{play['end'] - play['start']:.3f}",
-         "-filter_complex", fc, "-map", "[v]", "-map", "0:a",
-         "-af", f"aresample=48000:async=1,{LOUDNESS}", *ENCODERS[enc]["final"], *COLOR, *AUDIO,
-         "-movflags", "+faststart", str(tmp)])
+         "-t", f"{play['end'] - play['start']:.3f}",   # an input limit: slow-mo makes the output longer
+         "-i", str(clips / play["clip"]),
+         "-filter_complex", fc, "-map", "[v]", "-map", "[ao]",
+         *ENCODERS[enc]["final"], *COLOR, *AUDIO, "-movflags", "+faststart", str(tmp)])
     tmp.replace(dest)
 
 
@@ -165,11 +232,12 @@ def render(doc: dict, clips: Path, out: Path, enc: str, workers: int) -> str:
     renders = out / "renders"
     renders.mkdir(exist_ok=True)
     plays = doc["plays"]
+    slowmo = doc.get("slowmo", True)
     if doc.get("aspect") == "9:16":
         folder = renders / doc["name"]
         folder.mkdir(exist_ok=True)
         with ThreadPoolExecutor(workers) as ex:
-            list(ex.map(lambda ip: short(ip[1], clips, folder / f"{ip[0]:02d}.mp4", enc),
+            list(ex.map(lambda ip: short(ip[1], clips, folder / f"{ip[0]:02d}.mp4", enc, slowmo),
                         enumerate(plays, 1)))
         (folder / "plays.json").write_text(json.dumps(
             [{"short": f"{i:02d}.mp4", "id": p["id"]} for i, p in enumerate(plays, 1)],
@@ -178,7 +246,13 @@ def render(doc: dict, clips: Path, out: Path, enc: str, workers: int) -> str:
     cache = out / "segments"
     cache.mkdir(exist_ok=True)
     with ThreadPoolExecutor(workers) as ex:
-        segs = list(ex.map(lambda p: segment(p, clips, cache, enc), plays))
+        segs = list(ex.map(lambda p: segment(p, clips, cache, enc, slowmo), plays))
+    kills = sum(len(p["kills"]) for p in plays)
+    if doc.get("title"):
+        sub = doc.get("subtitle", f"{len(plays)} plays · {kills} kills")
+        segs.insert(0, card([doc["title"]] + ([sub] if sub else []), cache, enc))
+    if doc.get("outro"):
+        segs.append(card([doc["outro"]], cache, enc))
     music = Path(doc["music"]) if doc.get("music") else None
     if music and not music.exists():
         print(f"  warning: music {music} not found: rendering with game audio only")

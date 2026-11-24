@@ -13,25 +13,39 @@
 #   from / to = "2025.04"      clip date, any prefix of YYYY.MM.DD (inclusive)
 # order: "build" (default: open with the 2nd best, rise, end on the best),
 #        "score" (best first) or "date" (as played)
-# aspect / music: passed through to M4.
+# M4 (render) options:
+#   title     = "Best Of"     opening card; subtitle defaults to "N plays · K kills"
+#   subtitle  = ""            ("" for none)
+#   outro     = "..."         closing card
+#   slowmo    = false         turn off the 2x slow-mo on each play's last kill
+#   aspect    = "9:16"        one Short per play instead of one video
+#   music     = "music/x.mp3" mixed under the game audio if the file exists
 # Veto a play in vetoes.txt; a play can appear in several videos, never twice in one.
 
 [[montage]]
 name   = "best-of"
 pick   = { length = "3m30s" }
+title  = "Best Of 2025"
+outro  = "Thanks for watching"
 music  = "music/best-of.mp3"
 
 [[montage]]
 name   = "aces-and-4ks"            # rounds you took 4 or 5 kills in, from 2+ kill bursts
 pick   = { min_badge = 4, min_kills = 2 }
+title  = "Aces & 4Ks"
+outro  = "Thanks for watching"
 
 [[montage]]
 name   = "sheriff"
 pick   = { weapon = "Sheriff" }
+title  = "Sheriff Only"
+outro  = "Thanks for watching"
 
 [[montage]]
 name   = "cypher"                  # most-played agent (41 plays)
 pick   = { agent = "Cypher", min_kills = 2 }
+title  = "Cypher"
+outro  = "Thanks for watching"
 
 [[montage]]
 name   = "shorts"                  # one Short per play

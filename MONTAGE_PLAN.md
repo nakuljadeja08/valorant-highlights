@@ -12,7 +12,7 @@ pipeline rather than by hand-editing.
 | M1 plays | **done**: 201 plays / 331 kills in `out/plays.json`, top 20 checked on `out/storyboard.jpg` |
 | M2 labels | **done**: badge, weapon, agent, headshot for every kill (`out/labels.json`); 45 rows still without a weapon name |
 | M3 select | **done**: 5 montages from `montages.toml` → `out/montages/`, storyboards checked |
-| M4 render | **first pass done**: `best-of` and the Shorts rendered and checked; music, beat sync, slow-mo and titles still to do |
+| M4 render | **done except music**: all five montages render with slow-mo, title and outro cards; music and beat sync wait for tracks |
 | M5 publish | not started |
 
 ## Pipeline
@@ -304,6 +304,14 @@ As built:
   audio peaked at 0 dB before; one-pass `loudnorm` still overshot to +0.3 dB,
   so a limiter follows it). Music is mixed in when the montage's `music`
   file exists (game audio at 35% under it). Without it, a warning, and game audio only.
+- **Slow-mo** (`slowmo = false` turns it off): each play's last kill plays
+  at half speed, from 1.25 s before its kill-feed row appears to 0.25 s after
+  (the row shows 0.25–1 s after the shot). This adds 1.5 s per play. The ~120 fps
+  source gives real frames: 6% of frames repeat in the slowed part, against 1%
+  at normal speed. The audio drops an octave with it (`asetrate`), the usual slow-mo sound.
+- **Cards** (`title`, `subtitle`, `outro` in `montages.toml`): 2.5 s, white
+  text (Bahnschrift) on a dark background, silent, crossfaded like a play. The
+  subtitle defaults to "N plays · K kills". Shorts have none: they start on the action.
 - **Shorts:** 1080×1920. The kill feed's rows (cropped from the source's
   top-right, sized from the screen height like the detector) are enlarged
   across the top 456 px, with the centre of the screen below.
@@ -316,18 +324,22 @@ audio and video lengths equal, and −13.7 to −14.8 LUFS with peaks ≤ −1.1
 
 | Render | Plays | Length | Size | Time (segments cached) |
 |---|---|---|---|---|
-| `best-of.mp4` | 17 | 3m22s | 1.25 GB | ~3 min (86 s) |
-| `aces-and-4ks.mp4` | 30 | 4m53s | 1.8 GB | 212 s (126 s) |
-| `cypher.mp4` | 18 | 2m37s | 0.94 GB | 121 s |
-| `sheriff.mp4` | 16 | 1m27s | 0.50 GB | 76 s |
-| `shorts/01–10.mp4` | 10 | 10–20 s each | | 71 s |
+| `best-of.mp4` | 17 | 3m52s | 1.3 GB | 186 s (86 s) |
+| `aces-and-4ks.mp4` | 30 | 5m42s | 2.0 GB | 569 s (126 s) |
+| `cypher.mp4` | 18 | 3m08s | 1.1 GB | 259 s |
+| `sheriff.mp4` | 16 | 1m55s | 0.60 GB | 170 s |
+| `shorts/01–10.mp4` | 10 | 11–22 s each | 45–50 MB each | 153 s |
 
-`out/segments/` holds 3.8 GB and `out/renders/` 4.8 GB.
+With slow-mo and cards, renders take ~2.5× as long when segments aren't cached
+(the slow-mo split costs more than tone-mapping). All renders: −13.9 to
+−15.0 LUFS, peaks ≤ −0.7 dB, audio and video lengths equal. Frames checked on
+`best-of`: the title card, the cut into play 1, mid slow-mo (the shot's tracer
+visible), and the outro crossfade. `out/segments/` holds 4.3 GB and
+`out/renders/` 5.3 GB; C: had 30 GB free after the render.
 
-Not done yet (next M4 pass):
+Not done yet (waits for music):
 - **Music:** no track is in `music/` yet. Pick royalty-free tracks (see M5) and
   set `music = ...` per montage. Then: beat-synced cuts, and ducking the music under kills.
-- 2× slow-mo on a play's last kill, title card + outro.
 - **Disk:** C: had 24 GB free before rendering. The segment cache (~8 MB/s
   of footage) can be deleted at any time; renders rebuild it.
 
