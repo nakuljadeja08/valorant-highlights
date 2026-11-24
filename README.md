@@ -77,7 +77,8 @@ out by adding its id to `vetoes.txt`. The keys are listed at the top of `montage
 ```
 
 Renders every montage from `out/montages/` to `out/renders/<name>.mp4`
-(1440p60 SDR, crossfades, loudness-normalized), or one 1080×1920 Short per
+(1440p60 SDR, crossfades, 2× slow-mo on each play's last kill, title and
+outro cards from `montages.toml`, loudness-normalized), or one 1080×1920 Short per
 play for a montage with `aspect = "9:16"`. HDR clips are tone-mapped on the GPU
 (Vulkan; `--tonemap zscale` for the CPU). Each play's footage is cached in
 `out/segments/`, so re-rendering after a change is fast.
@@ -119,4 +120,5 @@ Known gaps / next:
 - [x] Pick plays per video from `montages.toml` (`highlights.select`).
 - [x] Cut 1440p60 SDR segments around each play (pillarbox 16:10 clips) and
       assemble them with crossfades; Shorts in 9:16 (`highlights.render`).
-- [ ] Music, beat-synced cuts, slow-mo and titles.
+- [x] 2× slow-mo on each play's last kill; title and outro cards.
+- [ ] Music and beat-synced cuts.
