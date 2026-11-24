@@ -70,6 +70,18 @@ badge, weapon, agent or date, up to a count or a length, and orders them.
 Writes `out/montages/<name>.json` plus a storyboard per montage. Leave a play
 out by adding its id to `vetoes.txt`. The keys are listed at the top of `montages.toml`.
 
+## Render the videos
+
+```powershell
+.venv\Scripts\python -m highlights.render --clips "C:\path\to\clips"
+```
+
+Renders every montage from `out/montages/` to `out/renders/<name>.mp4`
+(1440p60 SDR, crossfades, loudness-normalized), or one 1080×1920 Short per
+play for a montage with `aspect = "9:16"`. HDR clips are tone-mapped on the GPU
+(Vulkan; `--tonemap zscale` for the CPU). Each play's footage is cached in
+`out/segments/`, so re-rendering after a change is fast.
+
 ## How it works
 
 1. ffmpeg samples the top-right kill-feed corner at 4 fps. The crop is sized
@@ -105,5 +117,6 @@ Known gaps / next:
 - [x] Batch a whole folder (`highlights.batch`).
 - [x] Read the multi-kill badge (III–V), weapon, agent and headshots (`highlights.labels`).
 - [x] Pick plays per video from `montages.toml` (`highlights.select`).
-- [ ] Cut 1080p60 SDR segments around kill clusters (letterbox 16:10 clips).
-- [ ] Assemble the montage with music.
+- [x] Cut 1440p60 SDR segments around each play (pillarbox 16:10 clips) and
+      assemble them with crossfades; Shorts in 9:16 (`highlights.render`).
+- [ ] Music, beat-synced cuts, slow-mo and titles.

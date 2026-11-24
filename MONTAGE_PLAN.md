@@ -12,7 +12,7 @@ pipeline rather than by hand-editing.
 | M1 plays | **done**: 201 plays / 331 kills in `out/plays.json`, top 20 checked on `out/storyboard.jpg` |
 | M2 labels | **done**: badge, weapon, agent, headshot for every kill (`out/labels.json`); 45 rows still without a weapon name |
 | M3 select | **done**: 5 montages from `montages.toml` → `out/montages/`, storyboards checked |
-| M4 render | **next** |
+| M4 render | **first pass done**: `best-of` and the Shorts rendered and checked; music, beat sync, slow-mo and titles still to do |
 | M5 publish | not started |
 
 ## Pipeline
@@ -280,7 +280,58 @@ aspect = "9:16"                        # one Short per play
 Before rendering, write a **storyboard** (one thumbnail + time + score per
 play, in order) so plays can be vetoed in `vetoes.txt` without re-running.
 
-### M4 — render
+### M4 — render (first pass done)
+
+```powershell
+.venv\Scripts\python -m highlights.render --clips "C:\Users\nakul\Videos\Valorant"            # all montages
+.venv\Scripts\python -m highlights.render best-of --clips "C:\Users\nakul\Videos\Valorant"    # one
+```
+Renders each `out/montages/<name>.json` (from M3) to `out/renders/<name>.mp4`,
+or, for `aspect = "9:16"`, one Short per play to `out/renders/<name>/NN.mp4`
+(with `plays.json` mapping each Short to its play id).
+
+As built:
+- **Segments** (cached in `out/segments/`, shared between montages, keyed by
+  clip + times + tone-map): 2560×1440, constant 60 fps (the source is
+  ~120 fps variable), SDR BT.709, near-lossless NVENC H.264. 16:10 clips are
+  pillarboxed. About 1× real time for HDR and 2× for SDR on the RTX 4070.
+- **HDR → SDR:** libplacebo's BT.2390 tone curve on the GPU (Vulkan). The
+  detector's zscale/hable chain looks dim and grey next to it (compared on the
+  same frame). It stays as `--tonemap zscale` and as the detector's own
+  tone-map, since the detector's thresholds were tuned on it.
+- **Assemble:** 0.4 s crossfades (`xfade` + `acrossfade`), 0.6 s fade from and
+  to black, loudness normalized to −14 LUFS with a −1.5 dB peak ceiling (game
+  audio peaked at 0 dB before; one-pass `loudnorm` still overshot to +0.3 dB,
+  so a limiter follows it). Music is mixed in when the montage's `music`
+  file exists (game audio at 35% under it). Without it, a warning, and game audio only.
+- **Shorts:** 1080×1920. The kill feed's rows (cropped from the source's
+  top-right, sized from the screen height like the detector) are enlarged
+  across the top 456 px, with the centre of the screen below.
+- **Output:** H.264 High, NVENC CQ 19 (about 49 Mb/s at 1440p60), AAC 192k.
+  `--encoder x264` for a CPU encode.
+
+First renders, all five montages: every file is 1440p60 (or 1080×1920) with
+audio and video lengths equal, and −13.7 to −14.8 LUFS with peaks ≤ −1.1 dB.
+`best-of` and the Shorts were also checked frame by frame at the fades and crossfades.
+
+| Render | Plays | Length | Size | Time (segments cached) |
+|---|---|---|---|---|
+| `best-of.mp4` | 17 | 3m22s | 1.25 GB | ~3 min (86 s) |
+| `aces-and-4ks.mp4` | 30 | 4m53s | 1.8 GB | 212 s (126 s) |
+| `cypher.mp4` | 18 | 2m37s | 0.94 GB | 121 s |
+| `sheriff.mp4` | 16 | 1m27s | 0.50 GB | 76 s |
+| `shorts/01–10.mp4` | 10 | 10–20 s each | | 71 s |
+
+`out/segments/` holds 3.8 GB and `out/renders/` 4.8 GB.
+
+Not done yet (next M4 pass):
+- **Music:** no track is in `music/` yet. Pick royalty-free tracks (see M5) and
+  set `music = ...` per montage. Then: beat-synced cuts, and ducking the music under kills.
+- 2× slow-mo on a play's last kill, title card + outro.
+- **Disk:** C: had 24 GB free before rendering. The segment cache (~8 MB/s
+  of footage) can be deleted at any time; renders rebuild it.
+
+Original spec:
 1. **Normalize each segment** to 1440p60 H.264 (high bitrate, intermediate):
    - HDR10 clips (80 of 100) → tone-map to SDR BT.709, or they look grey.
    - 16:10 clips (2560×1600, 1920×1200) → pillarbox to 16:9 (cropping would
