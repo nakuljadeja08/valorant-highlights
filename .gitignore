@@ -8,3 +8,5 @@ out*/
 *.mkv
 *.mov
 *.webm
+# nor music: tracks are licensed to you, not to the repo
+music/
