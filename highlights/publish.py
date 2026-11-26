@@ -162,8 +162,15 @@ Every play in this video was found and cut automatically: a Python + OpenCV
 pipeline reads the in-game kill feed of 100 NVIDIA Instant Replay clips, groups
 my kills into plays, scores them, and renders the montage with ffmpeg.
 {chapters}
-Audio: game audio only.
+{audio}
 """
+
+
+def audio(doc: dict) -> str:
+    """The description's audio line: the music's credit if it was mixed in."""
+    if doc.get("music") and Path(doc["music"]).exists():
+        return f"Music: {doc['credit']}" if doc.get("credit") else "Music: (add the track's credit)"
+    return "Audio: game audio only."
 
 
 def kit(doc: dict, out: Path, taken: set[str]) -> str:
@@ -188,7 +195,7 @@ def kit(doc: dict, out: Path, taken: set[str]) -> str:
     (dest / "title.txt").write_text(f"{title} | VALORANT Montage\n", encoding="utf-8")
     (dest / "description.txt").write_text(DESCRIPTION.format(
         title=title, n=len(plays), kills=sum(len(p["kills"]) for p in plays),
-        dates=date_range(plays),
+        dates=date_range(plays), audio=audio(doc),
         chapters=("\nChapters\n" + "\n".join(chs) + "\n") if chs else ""), encoding="utf-8")
     (dest / "tags.txt").write_text(", ".join(tags(plays)) + "\n", encoding="utf-8")
     taken.add(thumbnail(doc, video, dest / "thumbnail.jpg", taken))

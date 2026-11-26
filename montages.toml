@@ -20,6 +20,7 @@
 #   slowmo    = false         turn off the 2x slow-mo on each play's last kill
 #   aspect    = "9:16"        one Short per play instead of one video
 #   music     = "music/x.mp3" mixed under the game audio if the file exists
+#   credit    = "..."         the music's credit line for the YouTube description
 # Veto a play in vetoes.txt; a play can appear in several videos, never twice in one.
 
 [[montage]]
@@ -27,7 +28,16 @@ name   = "best-of"
 pick   = { length = "3m30s" }
 title  = "Best Of 2025"
 outro  = "Thanks for watching"
-music  = "music/best-of.mp3"
+music  = "music/best-of.mp3"       # a royalty-free track: the version the portfolio embeds
+credit = ""                        # paste the track's required credit line here
+
+[[montage]]
+name   = "best-of-song"            # the same plays to a label-owned song: expect a Content ID claim
+pick   = { length = "3m30s" }
+title  = "Best Of 2025"
+outro  = "Thanks for watching"
+music  = "music/i-aint-worried.mp3"
+credit = "I Ain't Worried, OneRepublic"
 
 [[montage]]
 name   = "aces-and-4ks"            # rounds you took 4 or 5 kills in, from 2+ kill bursts

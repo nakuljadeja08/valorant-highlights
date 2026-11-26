@@ -259,6 +259,9 @@ def render(doc: dict, clips: Path, out: Path, enc: str, workers: int) -> str:
         music = None
     dest = renders / f"{doc['name']}.mp4"
     total = assemble(segs, music, dest, enc)
+    if music and (song := duration(music)) < total:
+        print(f"  note: {music.name} is {song:.0f}s, the video {total:.0f}s: the song restarts at "
+              f"{song:.0f}s (a shorter pick length would end the video with the song)")
     return f"{len(plays)} plays, {total:.1f}s -> {dest}"
 
 

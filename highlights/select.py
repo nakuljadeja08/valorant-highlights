@@ -164,7 +164,7 @@ def main():
         vetoed = vetoes.get("*", set()) | vetoes.get(m["name"], set())
         chosen, st = select(plays, m, vetoed)
         doc = {"name": m["name"],
-               **{k: m[k] for k in ("aspect", "music", "order", "slowmo", "title", "subtitle", "outro")
+               **{k: m[k] for k in ("aspect", "credit", "music", "order", "slowmo", "title", "subtitle", "outro")
                   if k in m},
                "length_s": seconds(m["pick"]["length"]) if "length" in m.get("pick", {}) else None,
                "total_s": st["total_s"], "plays": chosen}
