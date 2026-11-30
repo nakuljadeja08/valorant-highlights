@@ -15,9 +15,8 @@ videos use the game's own audio.
 
 ## Status
 
-The command-line pipeline works end to end. A local homepage, where you
-import clips and pick a montage style in the browser, is next: see
-[docs/OPEN_SOURCE_PLAN.md](docs/OPEN_SOURCE_PLAN.md).
+Works end to end, in the browser or on the command line. The plan for what
+comes next is in [docs/OPEN_SOURCE_PLAN.md](docs/OPEN_SOURCE_PLAN.md).
 
 ## Install
 
@@ -45,10 +44,33 @@ Check what your machine can do (encoder, HDR tone-mapping, font):
 Flashbacks encodes on your GPU when it can (NVIDIA NVENC, Intel Quick Sync,
 AMD AMF, Apple VideoToolbox) and falls back to libx264 on the CPU.
 
-## Make a montage
+## Make a montage in the browser
 
-Point every step at the folder your recorder saves clips to (NVIDIA Instant
-Replay, AMD ReLive, OBS, Medal, Outplayed and others: `.mp4`, `.mkv` or `.mov`).
+```powershell
+.venv\Scripts\python -m flashbacks.app
+```
+
+This opens Flashbacks at `http://127.0.0.1:8765` (it only listens on your own
+computer). Then:
+
+1. **New project**: name it and choose the folder your recorder saves clips to
+   (NVIDIA Instant Replay, AMD ReLive, OBS, Medal, Outplayed and others: `.mp4`,
+   `.mkv` or `.mov`). Clips are read where they are, never copied.
+2. **Clips**: untick any clips to leave out.
+3. **Analyze**: run the quick check on your first 3 clips and look at the rows
+   counted as yours, then analyze everything. You can stop and carry on later.
+4. **Plays**: watch any play, and leave out the ones you don't want.
+5. **Create**: pick a style (Highlights, Slow-mo finisher, Aces & 4Ks,
+   Headshots only, One weapon, One agent, Session recap, Shorts pack), adjust
+   it, check which plays it picks, and render.
+6. **Videos**: watch the result, or open its folder.
+
+Projects and settings are kept in `~/.flashbacks/` (set `FLASHBACKS_HOME` to
+move them).
+
+## Make a montage on the command line
+
+Point every step at your clip folder.
 
 ```powershell
 # 1. find your kills in every clip (resumable; about a minute per clip on 4 workers)
