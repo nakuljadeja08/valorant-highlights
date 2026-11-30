@@ -19,7 +19,7 @@ from .plays import storyboard
 
 ORDERS = ("build", "score", "date")
 PICK_KEYS = {"top", "length", "min_kills", "max_kills", "min_badge", "min_score",
-             "weapon", "agent", "from", "to"}
+             "weapon", "agent", "headshots", "from", "to"}
 # Everything else a [[montage]] may set, and what select passes on to render.
 RENDER_KEYS = {"aspect", "credit", "music", "slowmo", "title", "subtitle", "outro", "height"}
 MONTAGE_KEYS = {"name", "pick", "order"} | RENDER_KEYS
@@ -104,6 +104,12 @@ def _only(play: dict, key: str, wanted, strict: bool) -> bool:
     return bool(known) and known <= wanted
 
 
+def all_headshots(play: dict) -> bool:
+    """Every kill in the play was read as a headshot (a kill with no label fails)."""
+    labs = play.get("labels") or []
+    return len(labs) == len(play["kills"]) and all(l and l.get("headshot") for l in labs)
+
+
 def matches(play: dict, pick: dict) -> bool:
     k = len(play["kills"])
     badge = max((l["badge"] for l in labels(play)), default=0)
@@ -114,6 +120,7 @@ def matches(play: dict, pick: dict) -> bool:
         play["score"] >= pick.get("min_score", float("-inf")),
         "weapon" not in pick or _only(play, "weapon", pick["weapon"], strict=True),
         "agent" not in pick or _only(play, "agent", pick["agent"], strict=False),
+        not pick.get("headshots") or all_headshots(play),
         # dates compare as text: "2025.04" <= "2025.04.29 ..." < "2025.05"
         "from" not in pick or date(play) >= str(pick["from"]),
         "to" not in pick or date(play)[:len(str(pick["to"]))] <= str(pick["to"]),

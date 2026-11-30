@@ -74,3 +74,13 @@ def test_read_vetoes(tmp_path):
     f = tmp_path / "vetoes.txt"
     f.write_text("# comment\nclip#10.00\nbest: clip#20.00 # too short\n", encoding="utf-8")
     assert select.read_vetoes(f) == {"*": {"clip#10.00"}, "best": {"clip#20.00"}}
+
+
+def test_headshots_filter():
+    hs = play("h", 5, labels=[lab("Vandal", headshot=True), lab("Vandal", headshot=True)])
+    mixed = play("m", 5, labels=[lab("Vandal", headshot=True), lab("Vandal")])
+    unread = play("u", 5, labels=[lab("Vandal", headshot=True)])        # 2 kills, 1 label
+    assert select.matches(hs, {"headshots": True})
+    assert not select.matches(mixed, {"headshots": True})
+    assert not select.matches(unread, {"headshots": True})
+    assert select.matches(mixed, {"headshots": False})
