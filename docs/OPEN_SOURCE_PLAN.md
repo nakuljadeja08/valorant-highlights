@@ -175,6 +175,24 @@ Ship an early **v0.1** after Phases 0–1 plus the Import → Analyze → Create
 
 ## 9. Labelling every agent (and weapon)
 
+> **Done (option A), 2026-11-30.** `tools/make_label_examples.py` downloads the
+> kill-feed art and writes `labels/<kind>/<Name>__art.png` for all 30 agents and
+> 21 weapons. Results:
+> - **Fit:** agents use the portrait scaled to 47 px at (1, 2) in the crop
+>   window; weapon icons are mirrored and scaled by 0.44.
+> - **Agents:** on 334 real rows, the art alone names 325/325 the same as real
+>   examples.
+> - **Weapons:** the art names 279/286 the same and none differently; the other
+>   7 score just under the threshold, and real examples still cover them. It
+>   also names 23 kills that had no label (Guardian ×14, Stinger, Operator,
+>   Shorty, Ares, Spectre).
+> - **Corrections:** the art exposed three hand-named examples that were wrong.
+>   Brimstone__1 was Breach, and Marshal__1-3 were the Outlaw.
+> - **Still unnamed:** about 25 weapon crops, where the crop lands on name text
+>   or a headshot icon instead of the gun. That's a layout problem in
+>   `labels.elements()`, not missing examples.
+> - **Not done yet:** ability icons as weapons, and reading the victim's agent.
+
 ### What "agent" means today
 `labels.py` reads two things from each of your kill-feed rows: the **portrait of
 the agent you played** (just right of the chevron) and the **weapon icon**.

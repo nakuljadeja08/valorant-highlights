@@ -144,7 +144,9 @@ api.render(doc, "C:/path/to/clips", "out")
    victim. A row counts once it shows in two consecutive frames; rows only
    scroll up, so an identical row in a lower slot is a new kill.
 5. Weapons and agents are named by matching against example crops in
-   `labels/<kind>/<Name>__<n>.png`. Anything unmatched is grouped into
+   `labels/<kind>/<Name>__<n>.png`. Every agent (30) and weapon (21) has an
+   example made from the game's own kill-feed art (`<Name>__art.png`, made by
+   `tools/make_label_examples.py`), next to crops from real footage. Anything unmatched is grouped into
    clusters in `out/labels/new/<kind>/`. Name one by copying it to
    `~/.flashbacks/labels/<kind>/<Name>__1.png`, then run step 2 again.
 
