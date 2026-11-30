@@ -188,9 +188,19 @@ Ship an early **v0.1** after Phases 0–1 plus the Import → Analyze → Create
 >   Shorty, Ares, Spectre).
 > - **Corrections:** the art exposed three hand-named examples that were wrong.
 >   Brimstone__1 was Breach, and Marshal__1-3 were the Outlaw.
-> - **Still unnamed:** about 25 weapon crops, where the crop lands on name text
->   or a headshot icon instead of the gun. That's a layout problem in
->   `labels.elements()`, not missing examples.
+> - **Crops fixed:** 25 weapon crops used to land on name text, the "Me" tag or
+>   a headshot icon. Three causes:
+>   - bright scenery seen through the row passed as white and merged the gun
+>     with your name, so white now has to stand out from what's around it;
+>   - the chevron was found in yellow scenery at the feed's right edge;
+>   - a long victim name, or a red portrait background, moved the victim's
+>     part.
+>
+>   Now 12 are unnamed, and nothing that was named changed name:
+>   - 5 ability kills;
+>   - 2 rows covered by an on-screen overlay;
+>   - 2 wallbang icon variants;
+>   - 4 guns with scenery touching the icon.
 > - **Not done yet:** ability icons as weapons, and reading the victim's agent.
 
 ### What "agent" means today

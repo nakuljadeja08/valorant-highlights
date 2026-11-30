@@ -84,15 +84,26 @@ class Layout:
     fit: float        # how well the chevron matched (0..1)
 
 
+VICTIM_MIN_W = 60      # the victim's red part is at least this wide (a short name)
+VICTIM_END = 0.75      # ...and reaches the right quarter of the row (rows are right-aligned)
+
+
 def layout(row) -> Layout:
     hsv = cv2.cvtColor(row, cv2.COLOR_BGR2HSV)
-    yellow = (cv2.inRange(hsv, EDGE_LO, EDGE_HI) > 0).astype(np.float32)
-    score = cv2.matchTemplate(yellow[2:50], CHEVRON, cv2.TM_CCORR)[0]
-    x0 = int(score.argmax()) + CHEVRON_X
+    # The victim's part is the first wide red stretch reaching the right
+    # quarter. A long victim name moves its left end past any fixed x; red
+    # scenery further left ends too early; a red-backed victim portrait comes
+    # after it.
     h, s = hsv[8:44, :, 0].astype(int), hsv[8:44, :, 1].astype(int)
     red = (((h <= RED_HUE) | (h >= 180 - RED_HUE)) & (s >= RED_SAT)).mean(axis=0) > 0.3
-    part = [r for r in _runs(red, gap=30) if r[0] <= VICTIM_X < r[1]]
-    xr = part[0][0] if part else VICTIM_X
+    parts = [r for r in _runs(red, gap=30)
+             if r[1] - r[0] >= VICTIM_MIN_W and r[1] >= VICTIM_END * row.shape[1]]
+    xr = parts[0][0] if parts else VICTIM_X
+    # The chevron is left of the victim's part. Searching only there keeps
+    # yellow scenery at the right edge of the feed from winning.
+    yellow = (cv2.inRange(hsv, EDGE_LO, EDGE_HI) > 0).astype(np.float32)
+    score = cv2.matchTemplate(yellow[2:50, :max(xr, CHEVRON.shape[1])], CHEVRON, cv2.TM_CCORR)[0]
+    x0 = int(score.argmax()) + CHEVRON_X
     return Layout(x0, xr, float(score.max() / (CHEVRON > 0).sum()))
 
 
@@ -186,18 +197,41 @@ ICON_MAX_W = 44     # headshot / wallbang icons are ~30-36 px squares
 ICON_ZONE = 110     # ...sitting just left of the victim's part
 
 
+LOCAL_K = 25        # wider and taller than any stroke of a weapon icon
+LOCAL_MIN = 20      # how much brighter than its surroundings white must be
+
+
+def white_mask(img):
+    """White text and icons, but not bright scenery seen through the feed.
+
+    Your part of the row is see-through at its left end, so over a bright sky
+    or wall the background is as white as the weapon, and the two merge into
+    one shape. The icon is still brighter than what's around it: keep white
+    pixels at least LOCAL_MIN above the image opened by a LOCAL_K square (the
+    background with every thinner shape taken out)."""
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    v = hsv[:, :, 2]
+    k = min(LOCAL_K, *img.shape[:2])
+    local = cv2.subtract(v, cv2.morphologyEx(v, cv2.MORPH_OPEN, np.ones((k, k), np.uint8),
+                                             borderType=cv2.BORDER_REPLICATE))
+    return cv2.bitwise_and(cv2.inRange(hsv, WHITE_LO, WHITE_HI),
+                           (local >= LOCAL_MIN).astype(np.uint8) * 255)
+
+
 def white_blobs(row, x_from, x_to):
     """Bounding boxes (x, y, w, h) of white shapes between x_from and x_to,
     letters of one word merged."""
     if x_to - x_from < 10:
         return []
-    hsv = cv2.cvtColor(row[4:48, x_from:x_to], cv2.COLOR_BGR2HSV)
-    w = cv2.dilate(cv2.inRange(hsv, WHITE_LO, WHITE_HI), np.ones((5, 7), np.uint8))
+    w = cv2.dilate(white_mask(row)[4:48, x_from:x_to], np.ones((5, 7), np.uint8))
     n, _, st, _ = cv2.connectedComponentsWithStats(w)
     # weapons and icons are >= 20 px tall; the white tip of the victim's arrow
     # and stray lines aren't
-    return sorted((int(x + x_from), int(y + 4), int(bw), int(bh))
-                  for x, y, bw, bh, a in st[1:] if a > 60 and bh >= 20 and bw >= 14)
+    # in order of their right end: "the rightmost shape" is the one ending last,
+    # even when scenery left of it stretches its box past a word's start
+    return sorted(((int(x + x_from), int(y + 4), int(bw), int(bh))
+                   for x, y, bw, bh, a in st[1:] if a > 60 and bh >= 20 and bw >= 14),
+                  key=lambda b: (b[0] + b[2], b[0]))
 
 
 def _is_icon_box(b, lay: Layout) -> bool:
@@ -243,6 +277,36 @@ def agent_vec(img):
 VEC = {"weapon": weapon_vec, "icon": icon_vec, "agent": agent_vec}
 
 
+ROW_TEAL = (150, 170, 90)      # BGR: the row's colour behind the weapon
+
+
+FRAGMENT = 0.10     # white pieces under this share of the biggest one are scenery
+
+
+def _weapon_crop(row, box):
+    """The weapon's crop with everything but the icon itself painted the row's
+    teal, so bright scenery inside the box doesn't count as part of the icon,
+    then trimmed to the icon."""
+    x, y, w, h = box
+    y0, x0 = max(0, y - 2), max(0, x - 2)
+    y1, x1 = y + h + 2, x + w + 2
+    out = row[y0:y1, x0:x1].copy()
+    # the mask needs room around the box to tell the icon from the background
+    sx = max(0, x0 - LOCAL_K)
+    m = white_mask(row[:, sx:x1 + LOCAL_K])[y0:y0 + out.shape[0], x0 - sx:x0 - sx + out.shape[1]]
+    # drop small pieces of scenery that the box took in along with the icon
+    n, lab, st, _ = cv2.connectedComponentsWithStats(cv2.dilate(m, np.ones((3, 3), np.uint8)))
+    if n > 2:
+        big = st[1:, cv2.CC_STAT_AREA].max()
+        keep = [i for i in range(1, n) if st[i, cv2.CC_STAT_AREA] >= FRAGMENT * big]
+        m = np.where(np.isin(lab, keep), m, 0).astype(np.uint8)
+    out[m == 0] = ROW_TEAL
+    ys, xs = np.nonzero(m)
+    if len(xs):
+        out = out[max(0, ys.min() - 2):ys.max() + 3, max(0, xs.min() - 2):xs.max() + 3]
+    return out
+
+
 def elements(row, lay: Layout, icons_ex=None) -> dict:
     """Crops of the agent portrait, the weapon and the headshot / wallbang icons.
 
@@ -262,7 +326,7 @@ def elements(row, lay: Layout, icons_ex=None) -> dict:
                 break
         mods.insert(0, (name, img))
         blobs.pop()
-    out = {"weapon": crop(row, blobs[-1], 2) if blobs else None, "icons": mods, "agent": None}
+    out = {"weapon": _weapon_crop(row, blobs[-1]) if blobs else None, "icons": mods, "agent": None}
     if lay.x0 + PORTRAIT_W <= row.shape[1]:
         out["agent"] = row[2:50, lay.x0:lay.x0 + PORTRAIT_W]
     return out
