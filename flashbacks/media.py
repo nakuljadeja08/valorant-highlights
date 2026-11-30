@@ -54,7 +54,19 @@ def tool(name: str) -> str:
         p = Path(d) / exe
         if p.exists():
             return str(p)
-    raise FileNotFoundError(f"{name} not found: install ffmpeg (see README) or set FFMPEG_DIR")
+    raise FileNotFoundError(f"{name} not found. {install_hint()}")
+
+
+def install_hint() -> str:
+    """How to install ffmpeg on this OS, in one line."""
+    if os.name == "nt":
+        how = "run  winget install Gyan.FFmpeg  in a terminal"
+    elif sys.platform == "darwin":
+        how = "run  brew install ffmpeg"
+    else:
+        how = "install it with your package manager, e.g.  sudo apt install ffmpeg"
+    return (f"Flashbacks needs ffmpeg: {how}, then start Flashbacks again "
+            "(or set FFMPEG_DIR to the folder that holds ffmpeg).")
 
 
 def color_transfer(clip: str) -> str:
@@ -255,15 +267,21 @@ def check() -> list[str]:
 
 
 def main():
-    """python -m flashbacks.media: print what this machine's ffmpeg can do."""
-    c = capabilities(refresh=True)
+    """flashbacks check: print what this machine's ffmpeg can do."""
+    try:
+        c = capabilities(refresh=True)
+    except FileNotFoundError as e:
+        print(f"problem:  {e}")
+        return 1
     print(f"ffmpeg:   {c['ffmpeg']}")
     print(f"encoders: {', '.join(c['encoders']) or 'none'} (using {c['encoder']})")
     print(f"HDR tone-mapping: {c['tonemap'] or 'none'}")
     print(f"font:     {c['font']}")
-    for p in check():
+    problems = check()
+    for p in problems:
         print(f"problem:  {p}")
+    return 1 if problems else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

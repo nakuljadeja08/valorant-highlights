@@ -13,9 +13,9 @@ the centre of the screen below.
 
 The encoder (NVIDIA, Intel, AMD, Apple or libx264 on the CPU) and the HDR
 tone-mapping (libplacebo on the GPU, else zscale) are picked from what works
-on this machine; see `python -m flashbacks.media`.
+on this machine; see `flashbacks check`.
 
-usage: python -m flashbacks.render [NAME ...] --clips FOLDER [--out out]
+usage: flashbacks render [NAME ...] --clips FOLDER [--out out]
                                    [--encoder auto|nvenc|qsv|amf|videotoolbox|x264]
                                    [--tonemap auto|placebo|zscale] [--height 1080]
                                    [--workers 2]
@@ -110,7 +110,7 @@ def configure(height: int | None = None, enc: str = "auto", tm: str = "auto") ->
     caps = capabilities() if "auto" in (enc, tm) else None
     if enc == "auto":
         if not caps["encoder"]:
-            raise RuntimeError("no working H.264 encoder: see python -m flashbacks.media")
+            raise RuntimeError("no working H.264 encoder: see flashbacks check")
         enc = caps["encoder"]
     if enc not in ENCODERS:
         raise ValueError(f"encoder must be one of {sorted(ENCODERS)}")

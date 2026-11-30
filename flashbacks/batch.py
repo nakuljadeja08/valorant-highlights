@@ -5,7 +5,7 @@ skipped, so it can be stopped and restarted), saves each kill's kill-feed row
 to OUT/rows/, and a debug sheet per clip to OUT/sheets/. Reads .mp4, .mkv and
 .mov files.
 
-usage: python -m flashbacks.batch FOLDER [--out out] [--workers 4] [--first N]
+usage: flashbacks analyze FOLDER [--out out] [--workers 4] [--first N]
 """
 import argparse
 import json

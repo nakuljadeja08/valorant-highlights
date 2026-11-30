@@ -5,7 +5,7 @@ none yet, montages.example.toml) and vetoes.txt,
 and writes one play list per montage to OUT/montages/<name>.json, plus a
 storyboard per montage (OUT/montages/<name>.jpg) with --clips.
 
-usage: python -m flashbacks.select [--config montages.toml] [--vetoes vetoes.txt]
+usage: flashbacks select [--config montages.toml] [--vetoes vetoes.txt]
                                    [--out out] [--clips FOLDER] [--only NAME]
 """
 import argparse
@@ -23,7 +23,7 @@ PICK_KEYS = {"top", "length", "min_kills", "max_kills", "min_badge", "min_score"
 # Everything else a [[montage]] may set, and what select passes on to render.
 RENDER_KEYS = {"aspect", "credit", "music", "slowmo", "title", "subtitle", "outro", "height"}
 MONTAGE_KEYS = {"name", "pick", "order"} | RENDER_KEYS
-EXAMPLE_CONFIG = Path(__file__).parent.parent / "montages.example.toml"
+EXAMPLE_CONFIG = Path(__file__).parent / "assets" / "montages.example.toml"
 
 
 def validate(m: dict) -> dict:
@@ -221,7 +221,16 @@ def main():
     ap.add_argument("--out", default="out", help="folder holding plays.json")
     ap.add_argument("--clips", help="folder of the source clips (for the storyboards)")
     ap.add_argument("--only", help="only this montage")
+    ap.add_argument("--init", action="store_true",
+                    help="write montages.toml here from the example, to edit, and stop")
     a = ap.parse_args()
+    if a.init:
+        dest = Path(a.config or "montages.toml")
+        if dest.exists():
+            raise SystemExit(f"{dest} already exists: edit it, or delete it first")
+        dest.write_text(EXAMPLE_CONFIG.read_text(encoding="utf-8"), encoding="utf-8")
+        print(f"wrote {dest.resolve()}: one [[montage]] per video, every option explained")
+        return
     out = Path(a.out)
     try:
         montages = load_config(Path(a.config) if a.config else None)

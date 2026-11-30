@@ -4,7 +4,7 @@ Reads OUT/kills.jsonl (from flashbacks.batch) and the saved kill-feed rows in
 OUT/rows/, writes OUT/plays.json (best first) and, with --clips, a storyboard
 of the top plays to OUT/storyboard.jpg.
 
-usage: python -m flashbacks.plays [--out out] [--clips FOLDER] [--top 20]
+usage: flashbacks plays [--out out] [--clips FOLDER] [--top 20]
 """
 import argparse
 import json
