@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .. import api, media, select as _select
+from .. import api, labels as _labels, media, select as _select
 from ..plays import thumbnail
 from . import projects as P
 from .presets import PRESETS
@@ -107,6 +107,14 @@ def inside(base: Path, rel: str) -> Path:
 def load_plays(out: Path) -> list[dict]:
     f = out / "plays.json"
     return json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
+
+
+def load_unnamed(out: Path) -> list[dict]:
+    """The clusters of unnamed crops the last labelling left (see labels.label_all)."""
+    try:
+        return json.loads((out / "labels" / "new" / "index.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
 
 
 def veto_set(p: dict, plays: list[dict]) -> dict[str, set[str]]:
@@ -218,6 +226,7 @@ def create_app() -> FastAPI:
         plays = load_plays(out)
         return {**p, "plays": len(plays), "kills": sum(len(x["kills"]) for x in plays),
                 "analyzed": len(P.analyzed(p)), "has_labels": (out / "labels.json").exists(),
+                "unnamed": len(load_unnamed(out)),
                 "jobs": [j.view() for j in runner.recent(pid, 5)]}
 
     @app.patch("/api/projects/{pid}")
@@ -317,6 +326,55 @@ def create_app() -> FastAPI:
         plays = [x for x in plays if x["clip"] not in excluded]
         vetoed = set(p.get("vetoes", []))
         return {"plays": [summary(x, vetoed) for x in plays], "facets": facets(plays)}
+
+    # naming what Flashbacks couldn't
+    @app.get("/api/projects/{pid}/unnamed")
+    def get_unnamed(pid: str):
+        _, out = project(pid)
+        # analyzed before groups were indexed: the page offers to look again
+        indexed = (out / "labels" / "new" / "index.json").exists()
+        return {"clusters": load_unnamed(out), "indexed": indexed,
+                "names": _labels.known_names(), "yours": _labels.user_examples()}
+
+    @app.post("/api/projects/{pid}/unnamed/name")
+    async def name_cluster(pid: str, request: Request):
+        """Save a cluster's example crop to your labels folder under a name.
+        Takes effect on the next labelling (POST .../relabel)."""
+        _, out = project(pid)
+        b = await request.json()
+        c = next((c for c in load_unnamed(out) if c["id"] == b.get("cluster")), None)
+        if not c:
+            raise HTTPException(404, "no such group: analyze again and reload")
+        dest = _labels.save_user_example(c["kind"], b.get("name", ""), inside(out, c["file"]))
+        return {"kind": c["kind"], "name": dest.stem.split("__")[0],
+                "file": dest.relative_to(media.home() / "labels").as_posix()}
+
+    @app.post("/api/projects/{pid}/relabel")
+    def relabel(pid: str):
+        """Name every kill again with the examples as they are now, and rebuild the plays."""
+        _, out = project(pid)
+        if not (out / "rows").exists():
+            raise P.ProjectError("analyze your clips first")
+
+        def fn(progress, cancel):
+            from ..jobs import report
+            report(progress, 0, 0, "naming weapons, agents and badges")
+            r = api.label(out)
+            report(progress, 0, 0, "grouping kills into plays")
+            plays = api.plays(out)
+            return {**r, "plays": len(plays), "groups": len(load_unnamed(out))}
+        return start("relabel", pid, "Naming kills with your examples", fn)
+
+    @app.get("/api/labels/{rel:path}")
+    def get_label(rel: str):
+        """One of your own example crops, to show in the Names tab."""
+        return FileResponse(inside(media.home() / "labels", rel))
+
+    @app.delete("/api/labels/{rel:path}")
+    def delete_label(rel: str):
+        """Remove one of your own examples (never a shipped one)."""
+        _labels.delete_user_example(rel)
+        return {"ok": True, "yours": _labels.user_examples()}
 
     # montages
     def picked(p: dict, out: Path, spec: dict) -> dict:

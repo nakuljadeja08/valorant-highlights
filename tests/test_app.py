@@ -153,3 +153,46 @@ def test_cancel_a_queued_job(client, clips):
     assert client.post(f"/api/jobs/{job['id']}/cancel", json={}).json()["state"] == "cancelled"
     gate.set()
     assert wait(client, blocker.view())["state"] == "done"
+
+
+def test_name_what_flashbacks_couldnt(client, clips, tmp_path):
+    """The Names tab: list the unnamed groups, save a name to your own labels
+    folder (never the repo), list and remove your names, refuse bad input."""
+    import cv2
+    import numpy as np
+    p = new_project(client, clips)
+    out = projects.root() / p["id"] / "out"
+    assert client.get(f"/api/projects/{p['id']}/unnamed").json()["indexed"] is False
+    assert client.post(f"/api/projects/{p['id']}/relabel", json={}).status_code == 400   # no rows yet
+
+    d = out / "labels" / "new" / "weapon"
+    d.mkdir(parents=True)
+    cv2.imwrite(str(d / "c00_n2.png"), np.full((30, 90, 3), 255, np.uint8))
+    (out / "labels" / "new" / "index.json").write_text(json.dumps([
+        {"id": "weapon/c00_n2", "kind": "weapon", "count": 2, "file": "labels/new/weapon/c00_n2.png",
+         "rows": ["a@1.00", "b@2.00"], "guess": "Vandal", "score": 0.5}]))
+    r = client.get(f"/api/projects/{p['id']}/unnamed").json()
+    assert r["indexed"] and [c["id"] for c in r["clusters"]] == ["weapon/c00_n2"]
+    assert "Vandal" in r["names"]["weapon"] and r["names"]["icon"] == ["headshot", "wallbang"]
+    assert client.get(f"/api/projects/{p['id']}").json()["unnamed"] == 1
+
+    name = lambda n, c="weapon/c00_n2": client.post(f"/api/projects/{p['id']}/unnamed/name",
+                                                     json={"cluster": c, "name": n})
+    for bad in ("", "Van__dal", "../x", "x" * 41):
+        assert name(bad).status_code == 400, bad
+    assert name("Vandal", "weapon/nope").status_code == 404
+    first, second = name("  Hush  Knife ").json(), name("Hush Knife").json()
+    assert first["name"] == "Hush Knife" and first["file"] == "weapon/Hush Knife__u1.png"
+    assert second["file"] == "weapon/Hush Knife__u2.png"
+    home = media.home() / "labels"
+    assert (home / "weapon" / "Hush Knife__u1.png").exists()
+
+    yours = client.get(f"/api/projects/{p['id']}/unnamed").json()["yours"]
+    assert [y["file"] for y in yours] == ["weapon/Hush Knife__u1.png", "weapon/Hush Knife__u2.png"]
+    assert client.get("/api/labels/weapon/Hush Knife__u1.png").status_code == 200
+    r = client.request("DELETE", "/api/labels/weapon/Hush Knife__u1.png", json={})
+    assert r.status_code == 200 and [y["file"] for y in r.json()["yours"]] == ["weapon/Hush Knife__u2.png"]
+    # only your own examples, only inside your labels folder
+    (media.home() / "settings.json").write_text("{}")
+    assert client.request("DELETE", "/api/labels/..%2Fsettings.json", json={}).status_code == 400
+    assert (media.home() / "settings.json").exists()

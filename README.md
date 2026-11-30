@@ -85,10 +85,14 @@ computer). Then:
 3. **Analyze**: run the quick check on your first 3 clips and look at the rows
    counted as yours, then analyze everything. You can stop and carry on later.
 4. **Plays**: watch any play, and leave out the ones you don't want.
-5. **Create**: pick a style (Highlights, Slow-mo finisher, Aces & 4Ks,
+5. **Names**: if Flashbacks couldn't name a weapon, agent or icon, it shows
+   them in groups, each with the kill-feed rows it came from. Type a name once
+   for each group, then press Apply. The names are saved on your computer and
+   used for every project.
+6. **Create**: pick a style (Highlights, Slow-mo finisher, Aces & 4Ks,
    Headshots only, One weapon, One agent, Session recap, Shorts pack), adjust
    it, check which plays it picks, and render.
-6. **Videos**: watch the result, or open its folder.
+7. **Videos**: watch the result, or open its folder.
 
 Projects and settings are kept in `~/.flashbacks/` (set `FLASHBACKS_HOME` to
 move them).
@@ -175,8 +179,9 @@ api.render(doc, "C:/path/to/clips", "out")
    weapon (21) has an example made from the game's own kill-feed art
    (`<Name>__art.png`, made by `tools/make_label_examples.py`), next to crops
    from real footage. Anything unmatched is grouped into clusters in
-   `out/labels/new/<kind>/`. Name one by copying it to
-   `~/.flashbacks/labels/<kind>/<Name>__1.png`, then run step 2 again.
+   `out/labels/new/<kind>/`. Name them on the app's **Names** tab, or by
+   copying one to `~/.flashbacks/labels/<kind>/<Name>__1.png` and running step 2
+   again.
 
 A longer write-up is in [docs/how-it-works.md](docs/how-it-works.md).
 

@@ -1,3 +1,4 @@
+import json
 from collections import defaultdict
 
 import cv2
@@ -95,3 +96,33 @@ def test_user_label_dir_is_read(tmp_path, monkeypatch):
     (tmp_path / "labels" / "agent").mkdir(parents=True)
     (tmp_path / "labels" / "agent" / "Newagent__1.png").write_bytes(src.read_bytes())
     assert "Newagent" in {n for n, _ in labels.load_examples()["agent"]}
+
+
+def test_label_all_indexes_what_it_couldnt_name(tmp_path, monkeypatch):
+    """Unnamed crops are grouped, and each group is listed in
+    labels/new/index.json for the app's Names tab."""
+    monkeypatch.setenv("FLASHBACKS_HOME", str(tmp_path / "home"))
+    row = _row()
+    row[:, 620:700] = RED
+    row[14:30, 450:470] = WHITE                    # a squat shape like no weapon
+    row[14:44, 470:476] = WHITE
+    (tmp_path / "out" / "rows").mkdir(parents=True)
+    for k in ("clip@1.00", "clip@9.00"):
+        cv2.imwrite(str(tmp_path / "out" / "rows" / f"{k}.png"), row)
+    labels.label_all(tmp_path / "out", sheets=False)
+    index = json.loads((tmp_path / "out" / "labels" / "new" / "index.json").read_text())
+    weapons = [c for c in index if c["kind"] == "weapon"]
+    assert weapons and weapons[0]["count"] == 2 and weapons[0]["rows"] == ["clip@1.00", "clip@9.00"]
+    assert (tmp_path / "out" / weapons[0]["file"]).exists()
+    assert index == sorted(index, key=lambda c: (-c["count"], c["id"]))
+
+
+def test_check_name():
+    assert labels.check_name("weapon", "  Hunter's  Fury ") == "Hunter's Fury"
+    assert labels.check_name("icon", "headshot") == "headshot"
+    for kind, bad in (("weapon", "a__b"), ("weapon", "a/b"), ("icon", "Vandal"), ("ammo", "x")):
+        try:
+            labels.check_name(kind, bad)
+        except ValueError:
+            continue
+        raise AssertionError((kind, bad))

@@ -226,12 +226,12 @@ async function homeView() {
 
 // --- project -----------------------------------------------------------------------
 
-const TABS = [["clips", "Clips"], ["analyze", "Analyze"], ["plays", "Plays"], ["create", "Create"], ["renders", "Videos"]];
+const TABS = [["clips", "Clips"], ["analyze", "Analyze"], ["plays", "Plays"], ["names", "Names"], ["create", "Create"], ["renders", "Videos"]];
 
 async function projectView(id, tab) {
   const p = await get(`/api/projects/${id}`);
   $("#crumbs").innerHTML = html`<a href="#/">Projects</a> / ${p.name}`;
-  const counts = { plays: p.plays || "", analyze: p.analyzed ? `${p.analyzed}` : "" };
+  const counts = { plays: p.plays || "", analyze: p.analyzed ? `${p.analyzed}` : "", names: p.unnamed || "" };
   view.innerHTML = html`
     <div class="row spread"><div><h1>${p.name}</h1><p class="small muted" style="word-break:break-all">${p.folder}</p></div></div>
     <nav class="tabs">${raw(TABS.map(([t, label]) =>
@@ -239,7 +239,7 @@ async function projectView(id, tab) {
     <section id="tab"></section>`;
   for (const j of p.jobs || []) if (["queued", "running"].includes(j.state)) followJob(j, () => route());
   const el = $("#tab");
-  await ({ clips: clipsTab, analyze: analyzeTab, plays: playsTab, create: createTab, renders: rendersTab }[tab] || clipsTab)(p, el);
+  await ({ clips: clipsTab, analyze: analyzeTab, plays: playsTab, names: namesTab, create: createTab, renders: rendersTab }[tab] || clipsTab)(p, el);
 }
 
 // Clips: what's in the folder; untick clips to leave them out.
@@ -406,6 +406,100 @@ async function playsTab(p, el) {
   $("#sort", el).onchange = (e) => { sort = e.target.value; draw(); };
   $("#min", el).onchange = (e) => { min = +e.target.value; draw(); };
   draw();
+}
+
+// Names: what Flashbacks couldn't name, grouped; name a group once and every
+// kill like it gets the name. Names are saved on this computer only.
+const KIND_LABEL = { weapon: "Weapon", agent: "Your agent", icon: "Icon" };
+const fileUrl = (pid, rel) => `/api/projects/${enc(pid)}/file/${rel.split("/").map(enc).join("/")}`;
+
+async function namesTab(p, el) {
+  if (!p.has_labels) {
+    el.innerHTML = html`<div class="card empty">Nothing to name yet. <a href="#/p/${p.id}/analyze">Analyze your clips</a> first.</div>`;
+    return;
+  }
+  const { clusters, indexed, names, yours } = await get(`/api/projects/${p.id}/unnamed`);
+  let saved = 0;
+  const apply = async () => {
+    try {
+      const job = await post(`/api/projects/${p.id}/relabel`);
+      followJob(job, (j) => {
+        if (j.state === "done") {
+          toast(j.result.groups ? `Done: ${j.result.groups} groups still unnamed` : "Done: everything has a name");
+          route();
+        }
+      });
+    } catch (e) { fail(e); }
+  };
+  if (!indexed) {
+    el.innerHTML = html`<div class="card stack" style="max-width:60ch">
+      <h2>Find what needs a name</h2>
+      <p>This project was analyzed with an older Flashbacks. Look through its kills again (about half a minute, no video is re-read) to group what it couldn't name.</p>
+      <button class="primary" id="look">Look again</button></div>`;
+    $("#look", el).onclick = apply;
+    return;
+  }
+  const kills = clusters.reduce((s, c) => s + c.count, 0);
+  el.innerHTML = html`
+    <div class="row spread" style="margin-bottom:14px">
+      <p class="muted" style="margin:0;max-width:70ch">${clusters.length
+        ? `${clusters.length} groups Flashbacks couldn't name, covering ${kills} kills. Name a group once and every kill like it gets that name. Leave a group alone if it isn't a weapon, agent or icon (a crop of a name, say).`
+        : "Every weapon, agent and icon in this project has a name."}</p>
+      <span class="row" id="apply"></span>
+    </div>
+    <div class="names" id="groups">${raw(clusters.map((c) => html`
+      <div class="card stack name-card" data-id="${c.id}">
+        <div class="row spread"><b>${KIND_LABEL[c.kind] || c.kind}</b><span class="tag">${c.count} ${c.count === 1 ? "kill" : "kills"}</span></div>
+        <div class="crop ${c.kind}"><img alt="The unnamed ${c.kind}" src="${fileUrl(p.id, c.file)}"></div>
+        <div class="rows">${raw(c.rows.slice(0, 3).map((r) => `<img loading="lazy" alt="A kill-feed row it was cut from" src="${fileUrl(p.id, `rows/${r}.png`)}">`).join(""))}</div>
+        <p class="small muted" style="margin:0">${c.guess ? `Closest known: ${c.guess} (${Math.round(c.score * 100)}% alike; ${c.kind === "agent" ? 75 : 80}% names it)` : " "}</p>
+        <form class="row" data-name="${c.id}">
+          <input name="name" list="names-${c.kind}" placeholder="${c.kind === "icon" ? "headshot or wallbang" : `Name this ${c.kind}`}" required maxlength="40" class="grow" aria-label="Name for this ${c.kind}">
+          <button class="primary">Save</button>
+        </form>
+      </div>`))}</div>
+    ${raw(Object.entries(names).map(([k, ns]) => `<datalist id="names-${k}">${ns.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>`).join(""))}
+    <div id="yours" style="margin-top:28px"></div>`;
+
+  const drawApply = () => {
+    $("#apply", el).innerHTML = saved
+      ? html`<span class="small">${saved} ${saved === 1 ? "change" : "changes"} to apply</span><button class="primary" id="go">Apply: name my kills again</button>`
+      : "";
+    if (saved) $("#go", el).onclick = apply;
+  };
+  const drawYours = (list) => {
+    $("#yours", el).innerHTML = list.length ? html`
+      <h2>Your names</h2>
+      <p class="small muted">Examples you named, kept in your Flashbacks folder on this computer and used for every project. Remove one you got wrong, then apply.</p>
+      <div class="yours">${raw(list.map((y) => html`
+        <div class="your"><img alt="" src="/api/labels/${y.file.split("/").map(enc).join("/")}">
+          <span class="small"><b>${y.name}</b> <span class="muted">${KIND_LABEL[y.kind] || y.kind}</span></span>
+          <button class="small" data-del="${y.file}" aria-label="Remove ${y.name}">Remove</button></div>`))}</div>` : "";
+    $$("[data-del]", el).forEach((b) => (b.onclick = async () => {
+      try {
+        const r = await call("DELETE", `/api/labels/${b.dataset.del.split("/").map(enc).join("/")}`);
+        saved += 1;
+        drawApply();
+        drawYours(r.yours);
+      } catch (e) { fail(e); }
+    }));
+  };
+
+  $$("[data-name]", el).forEach((f) => (f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const name = f.elements.namedItem("name").value;
+    try {
+      const r = await post(`/api/projects/${p.id}/unnamed/name`, { cluster: f.dataset.name, name });
+      const card = f.closest(".name-card");
+      card.classList.add("done");
+      f.outerHTML = html`<p class="small" style="margin:0"><span class="tag good">saved as ${r.name}</span></p>`;
+      yours.push(r);
+      saved += 1;
+      drawApply();
+      drawYours(yours);
+    } catch (e) { fail(e); }
+  }));
+  drawYours(yours);
 }
 
 // Create: pick a style, adjust it, see which plays it picks, render.
