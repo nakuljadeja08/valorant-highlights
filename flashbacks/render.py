@@ -1,7 +1,7 @@
-"""Render the montages picked by highlights.select (M4).
+"""Render the montages picked by flashbacks.select (M4).
 
 For each play in OUT/montages/<name>.json:
-  1. cut its segment once into a cached 1440p60 SDR intermediate
+  1. cut its segment once into a cached SDR intermediate (1080p60 by default)
      (OUT/segments/): HDR10 tone-mapped to BT.709, 16:10 pillarboxed to 16:9,
      ~120 fps variable-rate source resampled to a constant 60;
   2. join the segments with short crossfades (video and game audio), fade in
@@ -11,20 +11,29 @@ A montage with aspect = "9:16" renders one Short per play instead:
 OUT/renders/<name>/<nn>.mp4, 1080x1920, the kill feed enlarged on top and
 the centre of the screen below.
 
-usage: python -m highlights.render [NAME ...] --clips FOLDER [--out out]
-                                   [--encoder nvenc|x264] [--tonemap placebo|zscale]
+The encoder (NVIDIA, Intel, AMD, Apple or libx264 on the CPU) and the HDR
+tone-mapping (libplacebo on the GPU, else zscale) are picked from what works
+on this machine; see `python -m flashbacks.media`.
+
+usage: python -m flashbacks.render [NAME ...] --clips FOLDER [--out out]
+                                   [--encoder auto|nvenc|qsv|amf|videotoolbox|x264]
+                                   [--tonemap auto|placebo|zscale] [--height 1080]
                                    [--workers 2]
 """
 import argparse
 import json
 import subprocess
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from .media import TONEMAP, tool
+from .jobs import Event, Progress, check, report
+from .media import TONEMAP, capabilities, ffmpeg_font, ffmpeg_path, tool
 
-W, H, FPS = 2560, 1440, 60
+FPS = 60
+HEIGHTS = (720, 1080, 1440, 2160)
+H = 1080                   # output height; the width follows at 16:9
+W = H * 16 // 9
 FADE_S = 0.4          # crossfade between plays
 EDGE_FADE_S = 0.6     # fade in from / out to black at the ends
 GAME_UNDER_MUSIC = 0.35   # game audio level while music plays
@@ -49,9 +58,19 @@ ENCODERS = {
               "final": ["-c:v", "h264_nvenc", "-preset", "p6", "-tune", "hq", "-rc", "vbr",
                         "-cq", "19", "-b:v", "0", "-maxrate", "80M", "-bufsize", "160M",
                         "-profile:v", "high", "-bf", "3"]},
+    "qsv": {"mid": ["-c:v", "h264_qsv", "-preset", "medium", "-global_quality", "16"],
+            "final": ["-c:v", "h264_qsv", "-preset", "slower", "-global_quality", "20",
+                      "-profile:v", "high"]},
+    "amf": {"mid": ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp",
+                    "-qp_i", "16", "-qp_p", "16", "-qp_b", "16"],
+            "final": ["-c:v", "h264_amf", "-quality", "quality", "-rc", "cqp",
+                      "-qp_i", "19", "-qp_p", "21", "-qp_b", "23", "-profile:v", "high"]},
+    "videotoolbox": {"mid": ["-c:v", "h264_videotoolbox", "-b:v", "80M"],
+                     "final": ["-c:v", "h264_videotoolbox", "-b:v", "40M", "-profile:v", "high"]},
     "x264": {"mid": ["-c:v", "libx264", "-preset", "fast", "-crf", "14"],
              "final": ["-c:v", "libx264", "-preset", "slow", "-crf", "18"]},
 }
+encoder = "x264"
 COLOR = ["-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709",
          "-color_trc", "bt709", "-color_range", "tv"]
 AUDIO = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
@@ -77,7 +96,30 @@ def duration(path: Path) -> float:
 PLACEBO = ("libplacebo=tonemapping=bt.2390:colorspace=bt709:color_primaries=bt709"
            ":color_trc=bt709:range=tv:format=yuv420p")
 TONEMAPS = {"placebo": PLACEBO, "zscale": TONEMAP}
-tonemap = "placebo"
+tonemap = "zscale"
+
+
+def configure(height: int | None = None, enc: str = "auto", tm: str = "auto") -> dict:
+    """Set the output height, encoder and tone-mapping for the next renders.
+    'auto' picks the best that works on this machine. Returns the settings."""
+    global H, W, encoder, tonemap
+    if height:
+        if height not in HEIGHTS:
+            raise ValueError(f"height must be one of {HEIGHTS}")
+        H, W = height, height * 16 // 9
+    caps = capabilities() if "auto" in (enc, tm) else None
+    if enc == "auto":
+        if not caps["encoder"]:
+            raise RuntimeError("no working H.264 encoder: see python -m flashbacks.media")
+        enc = caps["encoder"]
+    if enc not in ENCODERS:
+        raise ValueError(f"encoder must be one of {sorted(ENCODERS)}")
+    if tm == "auto":
+        tm = caps["tonemap"] or "zscale"
+    if tm not in TONEMAPS:
+        raise ValueError(f"tonemap must be one of {sorted(TONEMAPS)}")
+    encoder, tonemap = enc, tm
+    return {"height": H, "encoder": encoder, "tonemap": tonemap}
 
 
 def hw(play: dict) -> list[str]:
@@ -122,14 +164,14 @@ def footage(play: dict, slowmo: bool) -> tuple[str, float]:
     return ";".join(g), dur + (SLOW - 1) * (s1 - s0)
 
 
-def segment(play: dict, clips: Path, cache: Path, enc: str, slowmo: bool = True) -> Path:
-    """The play's footage as a 1440p60 SDR intermediate (cached by clip, times,
-    slow-mo and, for HDR, the tone-mapping)."""
+def segment(play: dict, clips: Path, cache: Path, slowmo: bool = True) -> Path:
+    """The play's footage as an SDR intermediate at 60 fps (cached by clip,
+    times, height, slow-mo and, for HDR, the tone-mapping)."""
     stem = Path(play["clip"]).stem
     tm = f"-{tonemap}" if play["hdr"] else ""
     win = slow_window(play) if slowmo else None
     sm = f"-slow{win[0]:.2f}-{win[1]:.2f}" if win else ""
-    path = cache / f"{stem}@{play['start']:.2f}-{play['end']:.2f}{tm}{sm}.mp4"
+    path = cache / f"{stem}@{play['start']:.2f}-{play['end']:.2f}-{H}p{tm}{sm}.mp4"
     if path.exists():
         return path
     graph, _ = footage(play, slowmo)
@@ -140,7 +182,7 @@ def segment(play: dict, clips: Path, cache: Path, enc: str, slowmo: bool = True)
          "-t", f"{play['end'] - play['start']:.3f}",   # an input limit: slow-mo makes the output longer
          "-i", str(clips / play["clip"]),
          "-filter_complex", fc, "-map", "[v]", "-map", "[as]",
-         *ENCODERS[enc]["mid"], *COLOR, *AUDIO, "-movflags", "+faststart", str(tmp)])
+         *ENCODERS[encoder]["mid"], *COLOR, *AUDIO, "-movflags", "+faststart", str(tmp)])
     tmp.replace(path)
     return path
 
@@ -148,13 +190,20 @@ def segment(play: dict, clips: Path, cache: Path, enc: str, slowmo: bool = True)
 # Title / outro cards: plain text on a dark background, silent.
 CARD_S = 2.5
 CARD_BG = "0x111418"
-FONT = "C\\:/Windows/Fonts/bahnschrift.ttf"   # ffmpeg filter syntax: ':' escaped
 
 
-def card(lines: list[str], cache: Path, enc: str) -> Path:
-    """A CARD_S-second 1440p60 card: a big first line, smaller lines below."""
+def font() -> str:
+    """The title font in ffmpeg filter syntax."""
+    f = capabilities()["font"]
+    if not f:
+        raise RuntimeError("no font for title cards: set FLASHBACKS_FONT to a .ttf file")
+    return ffmpeg_font(f)
+
+
+def card(lines: list[str], cache: Path) -> Path:
+    """A CARD_S-second card at the output size: a big first line, smaller lines below."""
     import hashlib
-    key = hashlib.sha1("\n".join(lines).encode()).hexdigest()[:10]
+    key = hashlib.sha1("\n".join(lines + [str(H)]).encode()).hexdigest()[:10]
     path = cache / f"card-{key}.mp4"
     if path.exists():
         return path
@@ -162,21 +211,25 @@ def card(lines: list[str], cache: Path, enc: str) -> Path:
     for i, text in enumerate(lines):
         tf = cache / f"card-{key}-{i}.txt"     # text from a file: no escaping trouble
         tf.write_text(text, encoding="utf-8")
-        size, y = (120, "(h/2)-150") if i == 0 else (54, f"(h/2)+{10 + 80 * (i - 1)}")
-        draws.append(f"drawtext=fontfile='{FONT}':textfile='{tf.as_posix()}':fontsize={size}"
+        k = H / 1440                           # sizes were set at 1440p
+        size, y = ((round(120 * k), f"(h/2)-{round(150 * k)}") if i == 0 else
+                   (round(54 * k), f"(h/2)+{round((10 + 80 * (i - 1)) * k)}"))
+        draws.append(f"drawtext=fontfile='{font()}':textfile='{ffmpeg_path(tf)}':fontsize={size}"
                      f":fontcolor=white:x=(w-text_w)/2:y={y}")
-    vf = ",".join(draws + [f"drawbox=x=(iw-360)/2:y=ih/2-12:w=360:h=6:color=white@0.8:t=fill",
+    bw, bh = round(360 * H / 1440), max(2, round(6 * H / 1440))
+    vf = ",".join(draws + [f"drawbox=x=(iw-{bw})/2:y=ih/2-{round(12 * H / 1440)}:w={bw}:h={bh}"
+                           ":color=white@0.8:t=fill",
                            "format=yuv420p"])
     tmp = path.with_suffix(".part.mp4")
     run([tool("ffmpeg"), "-v", "error", "-y",
          "-f", "lavfi", "-i", f"color=c={CARD_BG}:s={W}x{H}:r={FPS}:d={CARD_S}",
          "-f", "lavfi", "-i", f"anullsrc=r=48000:cl=stereo:d={CARD_S}",
-         "-vf", vf, "-shortest", *ENCODERS[enc]["mid"], *COLOR, *AUDIO, str(tmp)])
+         "-vf", vf, "-shortest", *ENCODERS[encoder]["mid"], *COLOR, *AUDIO, str(tmp)])
     tmp.replace(path)
     return path
 
 
-def assemble(segs: list[Path], music: Path | None, dest: Path, enc: str):
+def assemble(segs: list[Path], music: Path | None, dest: Path):
     """Crossfade the segments into one video; mix in music if given."""
     durs = [duration(s) for s in segs]
     n = len(segs)
@@ -204,13 +257,13 @@ def assemble(segs: list[Path], music: Path | None, dest: Path, enc: str):
     parts.append(f"[mix]{LOUDNESS}[aout]")
     tmp = dest.with_suffix(".part.mp4")
     run([tool("ffmpeg"), "-v", "error", "-y", *inputs, "-filter_complex", ";".join(parts),
-         "-map", "[vout]", "-map", "[aout]", "-r", str(FPS), *ENCODERS[enc]["final"], *COLOR,
+         "-map", "[vout]", "-map", "[aout]", "-r", str(FPS), *ENCODERS[encoder]["final"], *COLOR,
          *AUDIO, "-movflags", "+faststart", str(tmp)])
     tmp.replace(dest)
     return total
 
 
-def short(play: dict, clips: Path, dest: Path, enc: str, slowmo: bool = True):
+def short(play: dict, clips: Path, dest: Path, slowmo: bool = True):
     """One 9:16 Short: the kill feed enlarged on top, the screen's centre below."""
     feed = (f"crop=ih*{FEED_X_W}:ih*{FEED_Y1 - FEED_Y0}:iw-ih*{FEED_X_W}:ih*{FEED_Y0},"
             f"scale={SHORT_W}:{FEED_H}")
@@ -224,74 +277,105 @@ def short(play: dict, clips: Path, dest: Path, enc: str, slowmo: bool = True):
          "-t", f"{play['end'] - play['start']:.3f}",   # an input limit: slow-mo makes the output longer
          "-i", str(clips / play["clip"]),
          "-filter_complex", fc, "-map", "[v]", "-map", "[ao]",
-         *ENCODERS[enc]["final"], *COLOR, *AUDIO, "-movflags", "+faststart", str(tmp)])
+         *ENCODERS[encoder]["final"], *COLOR, *AUDIO, "-movflags", "+faststart", str(tmp)])
     tmp.replace(dest)
 
 
-def render(doc: dict, clips: Path, out: Path, enc: str, workers: int) -> str:
+def _run_all(fn, items, workers: int, progress, cancel, what: str) -> list:
+    """fn over items on `workers` threads, in order, reporting each finished item
+    and stopping (after the ones running) when cancel is set."""
+    results = [None] * len(items)
+    with ThreadPoolExecutor(workers) as ex:
+        futs = {ex.submit(fn, it): i for i, it in enumerate(items)}
+        try:
+            for n, fut in enumerate(as_completed(futs), 1):
+                results[futs[fut]] = fut.result()
+                report(progress, n, len(items), f"{what} {n} of {len(items)}")
+                check(cancel)
+        except BaseException:
+            for f in futs:
+                f.cancel()
+            raise
+    return results
+
+
+def render(doc: dict, clips: Path, out: Path, workers: int = 2,
+           progress: Progress | None = None, cancel: Event | None = None) -> dict:
+    """Render one montage document (from flashbacks.select). Call configure()
+    first; the document's own "height" wins over it. Returns
+    {"path": file or folder, "plays": n, "seconds": length (None for Shorts)}."""
+    if doc.get("height"):
+        configure(doc["height"], encoder, tonemap)
     renders = out / "renders"
-    renders.mkdir(exist_ok=True)
+    renders.mkdir(parents=True, exist_ok=True)
     plays = doc["plays"]
     slowmo = doc.get("slowmo", True)
     if doc.get("aspect") == "9:16":
         folder = renders / doc["name"]
         folder.mkdir(exist_ok=True)
-        with ThreadPoolExecutor(workers) as ex:
-            list(ex.map(lambda ip: short(ip[1], clips, folder / f"{ip[0]:02d}.mp4", enc, slowmo),
-                        enumerate(plays, 1)))
+        _run_all(lambda ip: short(ip[1], clips, folder / f"{ip[0]:02d}.mp4", slowmo),
+                 list(enumerate(plays, 1)), workers, progress, cancel, "Short")
         (folder / "plays.json").write_text(json.dumps(
             [{"short": f"{i:02d}.mp4", "id": p["id"]} for i, p in enumerate(plays, 1)],
             indent=1), encoding="utf-8")
-        return f"{len(plays)} Shorts -> {folder}"
+        return {"path": folder, "plays": len(plays), "seconds": None}
     cache = out / "segments"
     cache.mkdir(exist_ok=True)
-    with ThreadPoolExecutor(workers) as ex:
-        segs = list(ex.map(lambda p: segment(p, clips, cache, enc, slowmo), plays))
+    total_steps = len(plays) + 1
+    segs = _run_all(lambda p: segment(p, clips, cache, slowmo), plays, workers,
+                    lambda d, t, m: report(progress, d, total_steps, m), cancel, "play")
     kills = sum(len(p["kills"]) for p in plays)
     if doc.get("title"):
         sub = doc.get("subtitle", f"{len(plays)} plays · {kills} kills")
-        segs.insert(0, card([doc["title"]] + ([sub] if sub else []), cache, enc))
+        segs.insert(0, card([doc["title"]] + ([sub] if sub else []), cache))
     if doc.get("outro"):
-        segs.append(card([doc["outro"]], cache, enc))
+        segs.append(card([doc["outro"]], cache))
     music = Path(doc["music"]) if doc.get("music") else None
     if music and not music.exists():
         print(f"  warning: music {music} not found: rendering with game audio only")
         music = None
+    check(cancel)
+    report(progress, len(plays), total_steps, "joining the plays")
     dest = renders / f"{doc['name']}.mp4"
-    total = assemble(segs, music, dest, enc)
+    total = assemble(segs, music, dest)
+    report(progress, total_steps, total_steps, "done")
     if music and (song := duration(music)) < total:
         print(f"  note: {music.name} is {song:.0f}s, the video {total:.0f}s: the song restarts at "
               f"{song:.0f}s (a shorter pick length would end the video with the song)")
-    return f"{len(plays)} plays, {total:.1f}s -> {dest}"
+    return {"path": dest, "plays": len(plays), "seconds": round(total, 2)}
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("names", nargs="*", help="montages to render (default: all)")
     ap.add_argument("--clips", required=True, help="folder of the source clips")
-    ap.add_argument("--out", default="out", help="folder holding montages/ (from highlights.select)")
-    ap.add_argument("--encoder", choices=ENCODERS, default="nvenc")
-    ap.add_argument("--tonemap", choices=TONEMAPS, default="placebo",
-                    help="HDR->SDR: placebo (GPU, Vulkan; default) or zscale (CPU)")
+    ap.add_argument("--out", default="out", help="folder holding montages/ (from flashbacks.select)")
+    ap.add_argument("--encoder", choices=["auto", *ENCODERS], default="auto")
+    ap.add_argument("--tonemap", choices=["auto", *TONEMAPS], default="auto",
+                    help="HDR->SDR: placebo (GPU, Vulkan) or zscale (CPU); auto picks placebo if it works")
+    ap.add_argument("--height", type=int, choices=HEIGHTS, default=1080,
+                    help="output height (a montage's own height = ... wins)")
     ap.add_argument("--workers", type=int, default=2, help="segments encoded at once")
     a = ap.parse_args()
-    global tonemap
-    tonemap = a.tonemap
     out = Path(a.out)
     docs = sorted((out / "montages").glob("*.json"))
     if a.names:
         docs = [d for d in docs if d.stem in a.names]
         missing = set(a.names) - {d.stem for d in docs}
         if missing:
-            raise SystemExit(f"no such montage(s): {sorted(missing)}; run highlights.select first")
+            raise SystemExit(f"no such montage(s): {sorted(missing)}; run flashbacks.select first")
     for d in docs:
         doc = json.loads(d.read_text(encoding="utf-8"))
         if not doc["plays"]:
             print(f"{doc['name']}: no plays, skipped")
             continue
+        settings = configure(a.height, a.encoder, a.tonemap)
         t0 = time.time()
-        msg = render(doc, Path(a.clips), out, a.encoder, a.workers)
-        print(f"{doc['name']}: {msg} ({time.time() - t0:.0f}s)", flush=True)
+        r = render(doc, Path(a.clips), out, a.workers)
+        what = (f"{r['plays']} Shorts" if r["seconds"] is None
+                else f"{r['plays']} plays, {r['seconds']:.1f}s")
+        print(f"{doc['name']}: {what} -> {r['path']} ({H}p, {settings['encoder']}, "
+              f"{time.time() - t0:.0f}s)", flush=True)
 
 
 if __name__ == "__main__":

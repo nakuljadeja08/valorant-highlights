@@ -13,7 +13,7 @@ teal, outlined at the right. Anything else (a bush, a yellow portrait) is ignore
 A kill row must also show the outline's chevron at its left end, which a
 teammate's see-through row over an orange wall can't fake.
 
-usage: python -m highlights.killfeed CLIP [CLIP ...] [--out DIR] [--debug]
+usage: python -m flashbacks.killfeed CLIP [CLIP ...] [--out DIR] [--debug]
 """
 import argparse
 import json

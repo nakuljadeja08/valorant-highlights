@@ -1,6 +1,7 @@
 .venv/
 __pycache__/
 *.pyc
+.pytest_cache/
 out*/
 *.log
 # never commit footage or renders
@@ -10,3 +11,6 @@ out*/
 *.webm
 # nor music: tracks are licensed to you, not to the repo
 music/
+# your own montage list and vetoes (start from montages.example.toml)
+montages.toml
+vetoes.txt

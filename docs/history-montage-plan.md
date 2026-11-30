@@ -18,7 +18,7 @@ pipeline rather than by hand-editing.
 ## Pipeline
 
 ```
-clips ─▶ M0 detect ─▶ kills.jsonl + row crops      (done: highlights.batch)
+clips ─▶ M0 detect ─▶ kills.jsonl + row crops      (done: flashbacks.batch)
            │
            ▼
         M1 plays ─▶ plays.json   (kills grouped into scored "plays")
@@ -35,7 +35,7 @@ clips ─▶ M0 detect ─▶ kills.jsonl + row crops      (done: highlights.bat
 ### M0 — detect (done)
 
 ```powershell
-.venv\Scripts\python -m highlights.batch "C:\Users\nakul\Videos\Valorant" --out out --workers 4
+.venv\Scripts\python -m flashbacks.batch "C:\Users\nakul\Videos\Valorant" --out out --workers 4
 ```
 About 70 s per clip, ~30 min for all 100 with 4 workers. Resumable: clips
 already in `out/kills.jsonl` are skipped, so delete that file to force a full
@@ -79,7 +79,7 @@ spectate after dying have no outline and are ignored.
 ### M1 — plays (done)
 
 ```powershell
-.venv\Scripts\python -m highlights.plays --out out --clips "C:\Users\nakul\Videos\Valorant" --top 20
+.venv\Scripts\python -m flashbacks.plays --out out --clips "C:\Users\nakul\Videos\Valorant" --top 20
 ```
 Takes seconds (thumbnails are cached in `out/thumbs/`). Writes `out/plays.json`
 (best first) and `out/storyboard.jpg` (top N: frame after the last kill, plus
@@ -152,11 +152,11 @@ Input: `out/kills.jsonl` (+ `out/rows/` later for M2 scores). Output: `plays.jso
 ### M2 — labels (done)
 
 ```powershell
-.venv\Scripts\python -m highlights.labels --out out --sheets
-.venv\Scripts\python -m highlights.plays --out out --clips "C:\Users\nakul\Videos\Valorant" --top 20
+.venv\Scripts\python -m flashbacks.labels --out out --sheets
+.venv\Scripts\python -m flashbacks.plays --out out --clips "C:\Users\nakul\Videos\Valorant" --top 20
 ```
 Takes ~10 s. Writes `out/labels.json` (`{"<stem>@<time>": {"badge", "weapon", "agent",
-"headshot", "wallbang"}}`); `highlights.plays` then adds each kill's labels to its
+"headshot", "wallbang"}}`); `flashbacks.plays` then adds each kill's labels to its
 play and to the score.
 
 As built:
@@ -212,7 +212,7 @@ Still open (small):
 ### M3 — selection (done)
 
 ```powershell
-.venv\Scripts\python -m highlights.select --clips "C:\Users\nakul\Videos\Valorant"
+.venv\Scripts\python -m flashbacks.select --clips "C:\Users\nakul\Videos\Valorant"
 ```
 Takes seconds. Reads `out/plays.json`, `montages.toml` and `vetoes.txt` (both
 committed, at the repo root) and writes `out/montages/<name>.json` (the play
@@ -283,8 +283,8 @@ play, in order) so plays can be vetoed in `vetoes.txt` without re-running.
 ### M4 — render (first pass done)
 
 ```powershell
-.venv\Scripts\python -m highlights.render --clips "C:\Users\nakul\Videos\Valorant"            # all montages
-.venv\Scripts\python -m highlights.render best-of --clips "C:\Users\nakul\Videos\Valorant"    # one
+.venv\Scripts\python -m flashbacks.render --clips "C:\Users\nakul\Videos\Valorant"            # all montages
+.venv\Scripts\python -m flashbacks.render best-of --clips "C:\Users\nakul\Videos\Valorant"    # one
 ```
 Renders each `out/montages/<name>.json` (from M3) to `out/renders/<name>.mp4`,
 or, for `aspect = "9:16"`, one Short per play to `out/renders/<name>/NN.mp4`
@@ -359,7 +359,7 @@ Original spec:
 ### M5 — publish (kits ready; uploading is yours)
 
 ```powershell
-.venv\Scripts\python -m highlights.publish
+.venv\Scripts\python -m flashbacks.publish
 ```
 Writes an upload kit per video to `out/publish/<name>/`, all to paste by hand into YouTube Studio:
 - `title.txt` and `description.txt`. The description has one **chapter** per

@@ -1,6 +1,6 @@
 """Label each kill from its saved kill-feed row (M2): badge, weapon, agent, headshot.
 
-Every kill's row is saved by highlights.batch to OUT/rows/<stem>@<time>.png
+Every kill's row is saved by flashbacks.batch to OUT/rows/<stem>@<time>.png
 (800 x 52, normalized scale). A row reads, left to right:
 
     [badge] < [your agent] name  [weapon] [wallbang] [headshot] > victim [victim agent]
@@ -10,7 +10,7 @@ The yellow outline's chevron "<" marks where your part starts; the red part
 
 - badge: the III / IV / V multi-kill counter left of the chevron (the 3rd, 4th
   and 5th kill of a round; the first two kills show none). Read by matching the
-  numeral against templates in highlights/assets/badges/.
+  numeral against templates in flashbacks/assets/badges/.
 - weapon, agent, headshot / wallbang: matched against named examples in
   labels/<kind>/<name>.png (nearest example wins). Rows that match nothing
   well are grouped into clusters and written to OUT/labels/new/<kind>/ so a
@@ -20,7 +20,7 @@ Writes OUT/labels.json: {"<stem>@<time>": {"badge": 4, "weapon": "Vandal",
 "agent": "Reyna", "headshot": true, "wallbang": false}}, and with --sheets a
 contact sheet per label to OUT/labels/ for checking by eye.
 
-usage: python -m highlights.labels [--out out] [--sheets]
+usage: python -m flashbacks.labels [--out out] [--sheets]
 """
 import argparse
 import json
@@ -32,9 +32,17 @@ import cv2
 import numpy as np
 
 from .killfeed import EDGE_HI, EDGE_LO, RED_HUE, RED_SAT, TEAL_HI, TEAL_LO
+from .media import display_name, home
 
 ASSETS = Path(__file__).parent / "assets"
-LABELS = Path(__file__).parent.parent / "labels"
+LABELS = Path(__file__).parent.parent / "labels"   # the examples shipped with Flashbacks
+
+
+def label_dirs() -> list[Path]:
+    """Where named examples are read from: the shipped set, then your own
+    (~/.flashbacks/labels/<kind>/, or $FLASHBACKS_HOME/labels), so examples
+    you add for your agents and weapons survive updates."""
+    return [LABELS, home() / "labels"]
 KINDS = ("weapon", "agent", "icon")
 
 # White text and icons. A bit stricter than the detector's: the badge numerals
@@ -266,11 +274,11 @@ MATCH = {"weapon": 0.80, "icon": 0.80, "agent": 0.75}
 
 
 def load_examples() -> dict:
-    """labels/<kind>/<Name>[__anything].png -> {kind: [(name, vector)]}. Each
-    example is the element's crop, as written to OUT/labels/new/."""
+    """<label dir>/<kind>/<Name>[__anything].png -> {kind: [(name, vector)]}.
+    Each example is the element's crop, as written to OUT/labels/new/."""
     ex = {k: [] for k in KINDS}
     for kind in KINDS:
-        for p in sorted((LABELS / kind).glob("*.png")):
+        for p in sorted(p for d in label_dirs() for p in (d / kind).glob("*.png")):
             ex[kind].append((p.stem.split("__")[0], VEC[kind](cv2.imread(str(p)))))
     return ex
 
@@ -368,17 +376,17 @@ def label_all(out: Path, sheets: bool) -> dict:
             cv2.imwrite(str(d / f"c{i:02d}_n{len(g)}.png"), g[0][1])
             if sheets:
                 sheet([c for _, c in g[:24]], d / f"c{i:02d}_n{len(g)}_sheet.jpg",
-                      title=[k[9:] for k, _ in g[:24]])
+                      title=[display_name(k) for k, _ in g[:24]])
     if sheets:
         for (kind, name), g in by_label.items():
             sheet([c for _, c in g[:48]], out / "labels" / kind / f"{name}.jpg",
-                  title=[k[9:] for k, _ in g[:48]])
+                  title=[display_name(k) for k, _ in g[:48]])
     return labels, {k: len(v) for k, v in unknown.items()}
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--out", default="out", help="folder holding rows/ (from highlights.batch)")
+    ap.add_argument("--out", default="out", help="folder holding rows/ (from flashbacks.batch)")
     ap.add_argument("--sheets", action="store_true", help="write a contact sheet per label")
     a = ap.parse_args()
     out = Path(a.out)
@@ -392,7 +400,7 @@ def main():
           f"wallbangs: {sum(r['wallbang'] for r in labels.values())}")
     if any(unknown.values()):
         print(f"  unnamed: {unknown} -> {out / 'labels' / 'new'} (name a cluster by copying "
-              f"one example into labels/<kind>/<Name>.png)")
+              f"one example into {home() / 'labels'}/<kind>/<Name>.png)")
 
 
 if __name__ == "__main__":
