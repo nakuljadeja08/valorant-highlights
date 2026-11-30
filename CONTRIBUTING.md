@@ -36,3 +36,14 @@ Keep changes small and measured. Each threshold in `killfeed.py` and
 `labels.py` has a comment saying what it was measured on. If you change a
 threshold, update the comment and say in the pull request how many rows or
 clips you checked.
+
+## When a new agent or weapon comes out
+
+```powershell
+.venv\Scripts\python tools/make_label_examples.py --refresh --check out
+```
+
+This downloads the kill-feed art from valorant-api.com (an unofficial community
+API, no key needed) and writes `labels/<kind>/<Name>__art.png` for every agent and
+weapon. With `--check out`, it also compares them with the real examples on your
+own `out/rows`. Commit the new `__art.png` files.
