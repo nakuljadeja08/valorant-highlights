@@ -129,3 +129,19 @@ dialog { background: var(--panel); color: var(--text); border: 1px solid var(--l
   padding: 18px; width: min(960px, 94vw); }
 dialog::backdrop { background: rgba(0,0,0,.7); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Names tab */
+.names { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+.name-card.done { opacity: .6; }
+.name-card .crop { display: grid; place-items: center; min-height: 96px; background: #000; border-radius: 6px; }
+.name-card .crop img { image-rendering: pixelated; max-width: 100%; }
+.name-card .crop.weapon img { height: 64px; }
+.name-card .crop.agent img { height: 96px; }
+.name-card .crop.icon img { height: 64px; }
+.name-card .rows img { width: 100%; display: block; border-radius: 4px; margin-top: 4px; }
+.name-card input { min-width: 0; }
+.yours { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.your { display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 8px 10px; }
+.your img { height: 36px; image-rendering: pixelated; background: #000; border-radius: 4px; }
+.your span { flex: 1; }

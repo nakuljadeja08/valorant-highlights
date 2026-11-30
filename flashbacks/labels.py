@@ -44,7 +44,63 @@ def label_dirs() -> list[Path]:
     (~/.flashbacks/labels/<kind>/, or $FLASHBACKS_HOME/labels), so examples
     you add for your agents and weapons survive updates."""
     return [LABELS, home() / "labels"]
+
+
 KINDS = ("weapon", "agent", "icon")
+ICON_NAMES = ("headshot", "wallbang")   # the only icons elements() sets aside
+NAME_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -'")
+
+
+def known_names() -> dict[str, list[str]]:
+    """Every name an example exists for, shipped or yours: {kind: [names]}."""
+    out = {}
+    for kind in KINDS:
+        names = {p.stem.split("__")[0] for d in label_dirs() for p in (d / kind).glob("*.png")}
+        out[kind] = sorted(names | (set(ICON_NAMES) if kind == "icon" else set()), key=str.lower)
+    return out
+
+
+def check_name(kind: str, name: str) -> str:
+    """A name as typed -> the name to save it under, or ValueError saying why not."""
+    if kind not in KINDS:
+        raise ValueError(f"unknown kind {kind!r}")
+    name = " ".join(str(name).split())
+    if not name or len(name) > 40:
+        raise ValueError("a name needs 1 to 40 characters")
+    if set(name) - NAME_CHARS or "__" in name:
+        raise ValueError("use letters, numbers, spaces, - and ' only")
+    if kind == "icon" and name not in ICON_NAMES:
+        raise ValueError(f"an icon is {' or '.join(ICON_NAMES)}")
+    return name
+
+
+def save_user_example(kind: str, name: str, crop_png: Path) -> Path:
+    """Copy an unnamed crop into your labels folder as an example of NAME."""
+    name = check_name(kind, name)
+    d = home() / "labels" / kind
+    d.mkdir(parents=True, exist_ok=True)
+    n = 1
+    while (dest := d / f"{name}__u{n}.png").exists():
+        n += 1
+    dest.write_bytes(Path(crop_png).read_bytes())
+    return dest
+
+
+def user_examples() -> list[dict]:
+    """The examples you named: [{"kind", "name", "file"}] (file is relative to
+    your labels folder)."""
+    base = home() / "labels"
+    return [{"kind": kind, "name": p.stem.split("__")[0], "file": p.relative_to(base).as_posix()}
+            for kind in KINDS for p in sorted((base / kind).glob("*.png"))]
+
+
+def delete_user_example(rel: str) -> None:
+    """Remove one of your examples (only ever inside your labels folder)."""
+    base = (home() / "labels").resolve()
+    p = (base / rel).resolve()
+    if not p.is_relative_to(base) or p.suffix != ".png" or p.parent.name not in KINDS:
+        raise ValueError("not one of your label examples")
+    p.unlink(missing_ok=True)
 
 # White text and icons. A bit stricter than the detector's: the badge numerals
 # and weapon icons are pure white, the see-through background rarely is.
@@ -430,18 +486,27 @@ def label_all(out: Path, sheets: bool) -> dict:
     if new.exists():
         for f in new.glob("*/*"):
             f.unlink()
+    index = []     # what the app's Names tab shows: one entry per cluster
     for kind, items in unknown.items():
         ids = cluster([v for _, v, _ in items], MATCH[kind])
         groups = defaultdict(list)
-        for (key, _, img), i in zip(items, ids):
-            groups[i].append((key, img))
+        for (key, v, img), i in zip(items, ids):
+            groups[i].append((key, v, img))
         d = new / kind
         d.mkdir(parents=True, exist_ok=True)
         for i, g in groups.items():
-            cv2.imwrite(str(d / f"c{i:02d}_n{len(g)}.png"), g[0][1])
+            f = d / f"c{i:02d}_n{len(g)}.png"
+            cv2.imwrite(str(f), g[0][2])
+            guess, score = nearest(g[0][1], examples[kind])
+            index.append({"id": f"{kind}/{f.stem}", "kind": kind, "count": len(g),
+                          "file": f.relative_to(out).as_posix(), "rows": [k for k, _, _ in g],
+                          "guess": guess, "score": round(score, 3)})
             if sheets:
-                sheet([c for _, c in g[:24]], d / f"c{i:02d}_n{len(g)}_sheet.jpg",
-                      title=[display_name(k) for k, _ in g[:24]])
+                sheet([c for _, _, c in g[:24]], d / f"c{i:02d}_n{len(g)}_sheet.jpg",
+                      title=[display_name(k) for k, _, _ in g[:24]])
+    new.mkdir(parents=True, exist_ok=True)
+    index.sort(key=lambda c: (-c["count"], c["id"]))
+    (new / "index.json").write_text(json.dumps(index, indent=1), encoding="utf-8")
     if sheets:
         for (kind, name), g in by_label.items():
             sheet([c for _, c in g[:48]], out / "labels" / kind / f"{name}.jpg",

@@ -7,12 +7,11 @@ Thanks for helping. The most useful contributions right now:
    `flashbacks analyze <folder> --first 3` and look at
    `out/sheets/`. If a kill is missing or a row that isn't yours was counted,
    open a "Detection problem" issue.
-2. **Label examples for agents and weapons Flashbacks can't name yet.** After
-   `flashbacks label`, unnamed elements are grouped in
-   `out/labels/new/<kind>/`. Each `.png` there is a small crop of one agent
-   portrait, weapon icon or headshot/wallbang icon. Rename it to
-   `<Name>__<n>.png` (for example `Neon__1.png`, `Outlaw__1.png`), put it in
-   `flashbacks/assets/labels/<kind>/`, and open a pull request.
+2. **Label examples for things Flashbacks can't name yet** (ability kills,
+   say). Name them on the app's Names tab. Each name is saved as a small crop,
+   such as `~/.flashbacks/labels/weapon/Showstopper__u1.png`. To share one,
+   copy it into `flashbacks/assets/labels/<kind>/` and open a pull request.
+   Check first that the crop shows no player's name.
 
 ## Privacy
 
