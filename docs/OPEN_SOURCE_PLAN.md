@@ -4,6 +4,80 @@ Goal: anyone can download this repo, open a local homepage, import a folder of
 their own VALORANT clips, pick a kind of montage, and get a finished video,
 with game audio only and no music.
 
+## Status (updated 2026-11-30)
+
+Each item was checked against the code on `main`, not just ticked off from
+the plan. The rest of this document is the original analysis and plan,
+with notes where things changed.
+
+**Phase 0: publishing** (done, PR #7)
+- [x] MIT `LICENSE`, the name Flashbacks, and the Riot fan-content disclaimer
+- [x] `montages.example.toml` with no music or personal paths; `montages.toml`
+      and `vetoes.txt` are gitignored
+- [x] `MONTAGE_PLAN.md` moved to `docs/history-montage-plan.md`
+- [x] README rewritten for newcomers, `CONTRIBUTING.md`, and issue templates
+      (detection problem, label)
+- [x] Music kept in the code and the CLI, left out of the app and the example
+- [ ] A GIF or screenshot in the README
+
+**Phase 1: portable engine** (done, PR #7; labels in PRs #9 and #10)
+- [x] Library API (`flashbacks/api.py`) with progress callbacks and cancel
+- [x] Montage specs checked by `select.validate()`. This uses a dict, not
+      the planned `MontageSpec` dataclass, and does the same job.
+- [x] Clip import: `.mp4 .mkv .mov`, probed once, read in place, and dates
+      from recorder filenames, then `creation_time`, then the file's modified
+      time
+- [x] Encoder and tone-mapping detection (`media.capabilities()`); 1080p by
+      default
+- [x] ffmpeg found on Windows, macOS and Linux, with an install hint when
+      it's missing
+- [x] Every agent (30) and weapon (21) has a label example, made from the
+      game's kill-feed art
+- [x] Weapon crops fixed when bright scenery is behind the feed (unnamed
+      weapons went from 25 to 12)
+- [x] Quick check of the first 3 clips before the full run, and clips with
+      no kill-feed rows are flagged
+- [ ] Render progress from ffmpeg's `-progress` (it's reported per segment
+      for now)
+- [ ] Stretched 4:3 / 5:4, 21:9 and colorblind modes: no footage yet to
+      measure them
+- [ ] A public validation set and `docs/compatibility.md`
+
+**Phase 2: local homepage** (done, PRs #8 and #12)
+- [x] FastAPI app on 127.0.0.1, guarded by Host and JSON checks, with
+      projects in `~/.flashbacks`
+- [x] Home page with a system check, projects and settings
+- [x] Clips, Analyze, Plays, Names, Create and Videos tabs
+- [x] All 8 presets: Highlights, Slow-mo finisher, Aces & 4Ks, Headshots
+      only, One weapon, One agent, Session recap, Shorts pack
+- [x] A play opens in the browser (range requests), and plays can be left out
+- [x] Names tab: name what Flashbacks couldn't, with a click (PR #12)
+- [ ] Drag and drop a few files into a project (only folders for now)
+- [ ] Flag "not my kill" on a play
+- [ ] An estimated time left on running jobs
+- [ ] More options: transition, slow-mo on every kill or at ¼ speed
+
+**Phase 3: packaging** (done, PR #11)
+- [x] `pyproject.toml` and the `flashbacks` command
+- [x] Install with `uv tool` or `pipx`, plus a one-line Windows installer
+      (`install.ps1`)
+- [ ] Run `install.ps1` end to end on a clean Windows machine
+- [ ] A PyInstaller bundle (left out for now: size and ffmpeg licensing)
+- [ ] Publish to PyPI (the name needs checking first)
+
+**Phase 4: quality** (mostly done)
+- [x] 56 tests: unit tests, the pipeline on synthetic clips, a libx264
+      render smoke test, the app's API, and the CLI
+- [x] CI on Windows and Linux
+- [ ] A lint step in CI
+
+**Next, not started**
+- [ ] Ability kills named from the ability icons (5 of the 12 unnamed weapons)
+- [ ] The victim's agent
+- [ ] Your agent's portrait crop lands on the "Me" tag or a name on some rows
+      (4 of the 7 unnamed agents)
+- [ ] New effects: freeze-frame, kill-feed zoom, kill counter, speed ramps
+
 ## 1. Where the project stands (analysis)
 
 ### What already works for anyone
@@ -12,7 +86,7 @@ with game audio only and no music.
 |---|---|---|
 | **Finding "your" kills** | Done, and **it doesn't depend on who you are**. `killfeed.py` finds the recording player's rows by the yellow-green outline, the chevron, and the teal→red layout. It never reads your name. | The "identify the user" step needs no account, name, or Riot API. It follows whoever's point of view was recorded. |
 | Grouping and scoring (`plays.py`) | Done. Uses no personal data. | |
-| Labels (`labels.py`) | Done: the badge from templates; the weapon and agent matched to example crops in `labels/`. | Only **14 agents and 9 weapons** have examples (the ones *you* played). Other people will get "unknown" clusters to name by hand. |
+| Labels (`labels.py`) | Done: the badge from templates; the weapon and agent matched to example crops in `flashbacks/assets/labels/`. | ~~Only 14 agents and 9 weapons have examples.~~ Now every agent and weapon has one (§9), and anything still unnamed can be named on the Names tab. |
 | Selecting plays (`select.py`) | Done. Uses a `[[montage]]` spec in TOML. | This spec is already the right shape for a UI to fill in. |
 | Rendering (`render.py`) | Done: crossfades, 2× slow-mo on the last kill, title and outro cards, loudness normalization, 9:16 Shorts. | The montage types you described are mostly settings that already exist. |
 | Music | Optional per montage, and skipped if no file is given. | "No songs" is already supported; the app just doesn't offer music. |
@@ -27,18 +101,18 @@ it needs an approved production key, and it gives match stats, not clip timestam
 
 ### What stops other people from using it today
 
-| # | Blocker | Where | Fix |
-|---|---|---|---|
-| B1 | **ffmpeg must be NVENC by default.** Users without an NVIDIA GPU see the render fail. | `render.py` `--encoder` default `nvenc` | Pick the encoder automatically (§3.3) |
-| B2 | HDR tone-mapping defaults to libplacebo on **Vulkan**. | `render.py` `hw()` | Check whether it's available and fall back to zscale (§3.3) |
-| B3 | ffmpeg is looked up on PATH or **winget only** (Windows). | `media.py` `tool()` | Add macOS (Homebrew) and Linux, and check at startup |
-| B4 | Only `*.mp4` is read. | `batch.py:59` | Also accept `.mkv`, `.mov` |
-| B5 | Dates are parsed from **NVIDIA ShadowPlay filenames** only. | `select.py` `date()` | Add patterns for Medal, Outplayed, OBS, and AMD; fall back to ffprobe `creation_time`, then the file's modified time |
-| B6 | The label examples cover only the agents and weapons *you* used. | `labels/` | Ship a full set (§3.4) |
-| B7 | Every stage is a CLI with `main()` + argparse. There's no function a UI can call, and no progress callbacks. | all modules | Add a library API (§3.1) |
-| B8 | Detection was **checked on one player's footage** (7 clips by hand, 100 in a batch): 16:9/16:10, SDR/HDR. | `killfeed.py` thresholds | Validation and a confirmation step at import (§3.5) |
-| B9 | Personal files are in the repo: your paths in `montages.toml` / `MONTAGE_PLAN.md`, your `vetoes.txt`, and music entries. There's no LICENSE. | repo root | Clean up for publishing (§2) |
-| B10 | There are no tests or CI. | none | §5 |
+| # | Blocker | Where | Fix | Status |
+|---|---|---|---|---|
+| B1 | **ffmpeg must be NVENC by default.** Users without an NVIDIA GPU see the render fail. | `render.py` `--encoder` default `nvenc` | Pick the encoder automatically (§3.3) | Done |
+| B2 | HDR tone-mapping defaults to libplacebo on **Vulkan**. | `render.py` `hw()` | Check whether it's available and fall back to zscale (§3.3) | Done |
+| B3 | ffmpeg is looked up on PATH or **winget only** (Windows). | `media.py` `tool()` | Add macOS (Homebrew) and Linux, and check at startup | Done |
+| B4 | Only `*.mp4` is read. | `batch.py:59` | Also accept `.mkv`, `.mov` | Done |
+| B5 | Dates are parsed from **NVIDIA ShadowPlay filenames** only. | `select.py` `date()` | Add patterns for Medal, Outplayed, OBS, and AMD; fall back to ffprobe `creation_time`, then the file's modified time | Done |
+| B6 | The label examples cover only the agents and weapons *you* used. | `labels/` | Ship a full set (§3.4) | Done |
+| B7 | Every stage is a CLI with `main()` + argparse. There's no function a UI can call, and no progress callbacks. | all modules | Add a library API (§3.1) | Done |
+| B8 | Detection was **checked on one player's footage** (7 clips by hand, 100 in a batch): 16:9/16:10, SDR/HDR. | `killfeed.py` thresholds | Validation and a confirmation step at import (§3.5) | Partly: quick check done; other setups untested |
+| B9 | Personal files are in the repo: your paths in `montages.toml` / `MONTAGE_PLAN.md`, your `vetoes.txt`, and music entries. There's no LICENSE. | repo root | Clean up for publishing (§2) | Done |
+| B10 | There are no tests or CI. | none | §5 | Done |
 
 ### Detection risks to check before calling it "works for anyone"
 
@@ -174,14 +248,14 @@ Nothing in this plan needs a key. If you add a feature that does (for example, a
 
 ## 7. Order of work and estimates
 
-| Phase | Work | Estimate |
-|---|---|---|
-| 0 | Repo clean-up, license, README, disclaimer | 0.5 day |
-| 1 | Library API, import, encoder detection, full labels, calibration | 3–5 days |
-| 2 | Local web app: import → analyze → review → create → render | 5–8 days |
-| 3 | Packaging (pipx; optional Windows bundle) | 2–3 days |
-| 4 | Tests, CI, compatibility docs | 2 days |
-| later | New effects, colorblind / stretched-resolution support | as footage arrives |
+| Phase | Work | Estimate | Status |
+|---|---|---|---|
+| 0 | Repo clean-up, license, README, disclaimer | 0.5 day | Done (PR #7) |
+| 1 | Library API, import, encoder detection, full labels, calibration | 3–5 days | Done (PRs #7, #9, #10) |
+| 2 | Local web app: import → analyze → review → create → render | 5–8 days | Done (PRs #8, #12) |
+| 3 | Packaging (pipx; optional Windows bundle) | 2–3 days | Done (PR #11); no Windows bundle |
+| 4 | Tests, CI, compatibility docs | 2 days | Tests and CI done; no compatibility doc yet |
+| later | New effects, colorblind / stretched-resolution support | as footage arrives | Not started |
 
 Ship an early **v0.1** after Phases 0–1 plus the Import → Analyze → Create → Render pages, using only the presets that need no engine work. Add Review, Settings, and new effects in v0.2.
 
