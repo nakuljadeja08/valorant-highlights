@@ -9,7 +9,7 @@ OUT/publish/<name>/NN.txt.
 
 Nothing is uploaded: upload the .mp4 and paste these by hand (YouTube Studio).
 
-usage: python -m flashbacks.publish [NAME ...] [--out out] [--config montages.toml]
+usage: flashbacks publish [NAME ...] [--out out] [--config montages.toml]
 """
 import argparse
 import json

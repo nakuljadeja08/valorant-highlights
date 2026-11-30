@@ -14,3 +14,7 @@ music/
 # your own montage list and vetoes (start from montages.example.toml)
 montages.toml
 vetoes.txt
+# packaging
+build/
+dist/
+*.egg-info/

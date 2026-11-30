@@ -1,1 +1,1 @@
-"""The local homepage (python -m flashbacks.app)."""
+"""The local homepage (the `flashbacks` command)."""

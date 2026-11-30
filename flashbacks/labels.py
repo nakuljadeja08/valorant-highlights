@@ -12,15 +12,16 @@ The yellow outline's chevron "<" marks where your part starts; the red part
   and 5th kill of a round; the first two kills show none). Read by matching the
   numeral against templates in flashbacks/assets/badges/.
 - weapon, agent, headshot / wallbang: matched against named examples in
-  labels/<kind>/<name>.png (nearest example wins). Rows that match nothing
-  well are grouped into clusters and written to OUT/labels/new/<kind>/ so a
-  cluster can be named once by copying one example into labels/<kind>/.
+  flashbacks/assets/labels/<kind>/<name>.png and ~/.flashbacks/labels/
+  (nearest example wins). Rows that match nothing well are grouped into
+  clusters and written to OUT/labels/new/<kind>/ so a cluster can be named once
+  by copying one example into ~/.flashbacks/labels/<kind>/.
 
 Writes OUT/labels.json: {"<stem>@<time>": {"badge": 4, "weapon": "Vandal",
 "agent": "Reyna", "headshot": true, "wallbang": false}}, and with --sheets a
 contact sheet per label to OUT/labels/ for checking by eye.
 
-usage: python -m flashbacks.labels [--out out] [--sheets]
+usage: flashbacks label [--out out] [--sheets]
 """
 import argparse
 import json
@@ -35,7 +36,7 @@ from .killfeed import EDGE_HI, EDGE_LO, RED_HUE, RED_SAT, TEAL_HI, TEAL_LO
 from .media import display_name, home
 
 ASSETS = Path(__file__).parent / "assets"
-LABELS = Path(__file__).parent.parent / "labels"   # the examples shipped with Flashbacks
+LABELS = ASSETS / "labels"                     # the examples shipped with Flashbacks
 
 
 def label_dirs() -> list[Path]:
@@ -424,7 +425,7 @@ def label_all(out: Path, sheets: bool) -> dict:
         labels[p.stem] = rec
         by_label[("badge", str(b))].append((p.stem, row[:, max(0, lay.x0 - 70):lay.x0 + 10]))
     # leftovers: cluster them and save each cluster's first crop, so a whole
-    # cluster can be named by moving one file into labels/<kind>/<Name>.png
+    # cluster can be named by copying one file to ~/.flashbacks/labels/<kind>/<Name>.png
     new = out / "labels" / "new"
     if new.exists():
         for f in new.glob("*/*"):

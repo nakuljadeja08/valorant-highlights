@@ -20,7 +20,25 @@ comes next is in [docs/OPEN_SOURCE_PLAN.md](docs/OPEN_SOURCE_PLAN.md).
 
 ## Install
 
-You need **Python 3.11+** and **ffmpeg**.
+### Windows: one command
+
+Paste this into PowerShell. You don't need Python installed:
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/nakuljadeja08/valorant-highlights/main/install.ps1 | iex"
+```
+
+It installs three things, each only if it's missing, then opens Flashbacks:
+
+- [uv](https://docs.astral.sh/uv/), which installs Flashbacks and the Python it runs on;
+- ffmpeg, through winget;
+- Flashbacks itself.
+
+Read [install.ps1](install.ps1) first if you like. Run the command again to update.
+
+### macOS, Linux, or if you already use Python
+
+You need **ffmpeg**:
 
 | OS | ffmpeg |
 |---|---|
@@ -28,17 +46,24 @@ You need **Python 3.11+** and **ffmpeg**.
 | macOS | `brew install ffmpeg` |
 | Linux | `sudo apt install ffmpeg` (or your distro's package) |
 
+Then install Flashbacks with [uv](https://docs.astral.sh/uv/getting-started/installation/)
+(uv brings its own Python) or with pipx (needs Python 3.11+):
+
 ```powershell
-git clone https://github.com/nakuljadeja08/valorant-highlights flashbacks
-cd flashbacks
-python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt     # macOS/Linux: .venv/bin/python
+uv tool install git+https://github.com/nakuljadeja08/valorant-highlights
 ```
+
+```powershell
+pipx install git+https://github.com/nakuljadeja08/valorant-highlights
+```
+
+To update, run the same command with `--force` (uv) or use `pipx upgrade flashbacks`.
+To remove it: `uv tool uninstall flashbacks` or `pipx uninstall flashbacks`.
 
 Check what your machine can do (encoder, HDR tone-mapping, font):
 
 ```powershell
-.venv\Scripts\python -m flashbacks.media
+flashbacks check
 ```
 
 Flashbacks encodes on your GPU when it can (NVIDIA NVENC, Intel Quick Sync,
@@ -47,7 +72,7 @@ AMD AMF, Apple VideoToolbox) and falls back to libx264 on the CPU.
 ## Make a montage in the browser
 
 ```powershell
-.venv\Scripts\python -m flashbacks.app
+flashbacks
 ```
 
 This opens Flashbacks at `http://127.0.0.1:8765` (it only listens on your own
@@ -74,29 +99,31 @@ Point every step at your clip folder.
 
 ```powershell
 # 1. find your kills in every clip (resumable; about a minute per clip on 4 workers)
-.venv\Scripts\python -m flashbacks.batch "C:\path\to\clips" --workers 4
+flashbacks analyze "C:\path\to\clips" --workers 4
 
 # 2. name each kill's weapon, agent and multi-kill badge
-.venv\Scripts\python -m flashbacks.labels
+flashbacks label
 
 # 3. group kills into scored plays
-.venv\Scripts\python -m flashbacks.plays --clips "C:\path\to\clips"
+flashbacks plays --clips "C:\path\to\clips"
 
-# 4. pick the plays for each video (copy montages.example.toml to montages.toml to make your own)
-.venv\Scripts\python -m flashbacks.select --clips "C:\path\to\clips"
+# 4. pick the plays for each video (`flashbacks select --init` writes a montages.toml to edit)
+flashbacks select --clips "C:\path\to\clips"
 
 # 5. render
-.venv\Scripts\python -m flashbacks.render --clips "C:\path\to\clips"
+flashbacks render --clips "C:\path\to\clips"
 ```
 
-Videos land in `out/renders/`. Try `--first 3` on step 1 first and look at
+Run them from the folder you want the results in. Videos land in `out/renders/`. Try `--first 3` on step 1 first and look at
 `out/sheets/`: each sheet shows the kill-feed rows counted as yours, so you can
 check that detection works with your settings before you analyze a whole folder.
 
 ### Montage styles
 
-Each `[[montage]]` in `montages.toml` is one video. See
-[montages.example.toml](montages.example.toml) for every option:
+Each `[[montage]]` in `montages.toml` is one video. `flashbacks select --init`
+writes one to start from, a copy of
+[montages.example.toml](flashbacks/assets/montages.example.toml), which explains
+every option:
 
 - **Highlights**: your best plays up to a length, crossfaded.
 - **Slow-mo finishers**: each play's last kill at half speed (on by default; `slowmo = false` turns it off).
@@ -110,7 +137,7 @@ Leave a play out by putting its id in `vetoes.txt`.
 ### Upload kits
 
 ```powershell
-.venv\Scripts\python -m flashbacks.publish
+flashbacks publish
 ```
 
 This writes a title, a description with one chapter per play, tags, and a
@@ -144,10 +171,11 @@ api.render(doc, "C:/path/to/clips", "out")
    victim. A row counts once it shows in two consecutive frames; rows only
    scroll up, so an identical row in a lower slot is a new kill.
 5. Weapons and agents are named by matching against example crops in
-   `labels/<kind>/<Name>__<n>.png`. Every agent (30) and weapon (21) has an
-   example made from the game's own kill-feed art (`<Name>__art.png`, made by
-   `tools/make_label_examples.py`), next to crops from real footage. Anything unmatched is grouped into
-   clusters in `out/labels/new/<kind>/`. Name one by copying it to
+   `flashbacks/assets/labels/<kind>/<Name>__<n>.png`. Every agent (30) and
+   weapon (21) has an example made from the game's own kill-feed art
+   (`<Name>__art.png`, made by `tools/make_label_examples.py`), next to crops
+   from real footage. Anything unmatched is grouped into clusters in
+   `out/labels/new/<kind>/`. Name one by copying it to
    `~/.flashbacks/labels/<kind>/<Name>__1.png`, then run step 2 again.
 
 A longer write-up is in [docs/how-it-works.md](docs/how-it-works.md).

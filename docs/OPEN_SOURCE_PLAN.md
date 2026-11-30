@@ -142,6 +142,25 @@ New effects for later (render work, each about 0.5–1 day): slow-mo on every ki
 
 ## 5. Phase 3–4: packaging and quality (≈ 4–5 days)
 
+> **Phase 3 done, 2026-11-30.**
+> - **Package:** `pyproject.toml` (setuptools, version from
+>   `flashbacks.__version__`) installs the `flashbacks` command. With no
+>   arguments it opens the app; `check`, `analyze`, `label`, `plays`, `select`,
+>   `render` and `publish` run the stages.
+> - **Data inside the package:** the label examples and the example montage
+>   list moved into `flashbacks/assets/`, so a wheel carries them.
+>   `flashbacks select --init` writes your own `montages.toml`.
+> - **Install:** `uv tool install git+…` or `pipx install git+…`. On Windows,
+>   `install.ps1` installs uv and ffmpeg (winget) when they're missing, then
+>   Flashbacks, so no Python setup is needed.
+> - **Checked:** a built wheel was installed into a clean venv. From outside
+>   the repo, all tests passed against the installed copy, the app served its
+>   pages, and `uv tool install` gave a working command. With ffmpeg hidden,
+>   `flashbacks check` prints the OS's install command instead of a traceback.
+> - **Not done:** a PyInstaller bundle. OpenCV makes it large, and bundling
+>   ffmpeg brings licensing questions. Not publishing to PyPI yet: the name
+>   `flashbacks` would need checking first.
+
 - `pyproject.toml` with an entry point (`flashbacks` → opens the app), installable with `pipx install` or `uv tool install`.
 - Optional Windows one-click: a PyInstaller bundle. If it bundles ffmpeg, use an **LGPL** build, or ask users to install ffmpeg themselves. Bundling a GPL build brings GPL obligations.
 - Tests: unit tests on saved row PNGs (kill / death / teammate / foliage cases for `kind()`, fingerprint matching, and label matching); `plays`/`select` tests on JSON fixtures; a render smoke test on a 5-second synthetic clip with libx264.

@@ -1,8 +1,8 @@
-# Which plays go into which video. Copy this file to montages.toml and edit
-# it (montages.toml is yours and is not committed). One [[montage]] per video:
-#   python -m flashbacks.select --clips "C:\path\to\clips"
+# Which plays go into which video. `flashbacks select --init` copies this file
+# to montages.toml for you to edit (it is yours, never committed). One [[montage]] per video:
+#   flashbacks select --clips "C:\path\to\clips"
 # writes out/montages/<name>.json (+ a storyboard .jpg) for each, and
-#   python -m flashbacks.render --clips "C:\path\to\clips"
+#   flashbacks render --clips "C:\path\to\clips"
 # renders them to out/renders/.
 #
 # pick: every key narrows the pool (AND); then the best plays by score are kept

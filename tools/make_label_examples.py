@@ -1,7 +1,7 @@
 """Make label examples for every agent and weapon from the game's kill-feed art.
 
 For maintainers: run this when a new agent or weapon comes out, check the
-result, and commit the new labels/<kind>/<Name>__art.png files.
+result, and commit the new flashbacks/assets/labels/<kind>/<Name>__art.png files.
 
     python tools/make_label_examples.py                 # download, then write examples
     python tools/make_label_examples.py --check out     # also: how well they name out/rows
