@@ -1,6 +1,6 @@
 """Write a ready-to-paste YouTube upload kit for each rendered montage (M5).
 
-For OUT/renders/<name>.mp4 (from highlights.render) writes OUT/publish/<name>/:
+For OUT/renders/<name>.mp4 (from flashbacks.render) writes OUT/publish/<name>/:
   title.txt, description.txt (with one chapter per play, timed from the
   render's real timeline), tags.txt and thumbnail.jpg (1280x720, the best
   play's slow-mo moment with its label on top).
@@ -9,7 +9,7 @@ OUT/publish/<name>/NN.txt.
 
 Nothing is uploaded: upload the .mp4 and paste these by hand (YouTube Studio).
 
-usage: python -m highlights.publish [NAME ...] [--out out] [--config montages.toml]
+usage: python -m flashbacks.publish [NAME ...] [--out out] [--config montages.toml]
 """
 import argparse
 import json
@@ -20,8 +20,8 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-from .media import tool
-from .render import CARD_S, FADE_S, FONT, SLOW, slow_window
+from .media import ffmpeg_path, tool
+from .render import CARD_S, FADE_S, SLOW, font, slow_window
 
 CHAPTER_MIN_S = 10       # YouTube ignores chapters shorter than this...
 CHAPTERS_MIN = 3         # ...and chapter lists with fewer than this
@@ -144,9 +144,9 @@ def thumbnail(doc: dict, video: Path, dest: Path, taken: set[str]) -> str:
     small.write_text(doc.get("title") or doc["name"], encoding="utf-8")
     vf = (f"scale={THUMB_W}:{THUMB_H},"
           f"drawbox=x=0:y=ih-230:w=iw:h=230:color=black@0.55:t=fill,"
-          f"drawtext=fontfile='{FONT}':textfile='{big.as_posix()}':fontsize=150"
+          f"drawtext=fontfile='{font()}':textfile='{ffmpeg_path(big)}':fontsize=150"
           f":fontcolor=white:borderw=4:bordercolor=black@0.6:x=50:y=h-205,"
-          f"drawtext=fontfile='{FONT}':textfile='{small.as_posix()}':fontsize=52"
+          f"drawtext=fontfile='{font()}':textfile='{ffmpeg_path(small)}':fontsize=52"
           f":fontcolor=white@0.9:x=56:y=h-58")
     subprocess.run([tool("ffmpeg"), "-v", "error", "-y", "-ss", f"{at:.3f}", "-i", str(video),
                     "-frames:v", "1", "-vf", vf, "-q:v", "2", str(dest)], check=True)
@@ -188,7 +188,7 @@ def kit(doc: dict, out: Path, taken: set[str]) -> str:
         return f"{len(plays)} Short titles/descriptions -> {dest}"
     video = out / "renders" / f"{name}.mp4"
     if not video.exists():
-        raise SystemExit(f"{video} not found: run highlights.render first")
+        raise SystemExit(f"{video} not found: run flashbacks.render first")
     total = duration(video)
     chs = chapters(doc, total)
     title = doc.get("title") or name

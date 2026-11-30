@@ -1,10 +1,11 @@
 """Pick and order the plays for each montage (M3), from montages.toml.
 
-Reads OUT/plays.json (from highlights.plays), montages.toml and vetoes.txt,
+Reads OUT/plays.json (from flashbacks.plays), montages.toml (or, if you have
+none yet, montages.example.toml) and vetoes.txt,
 and writes one play list per montage to OUT/montages/<name>.json, plus a
 storyboard per montage (OUT/montages/<name>.jpg) with --clips.
 
-usage: python -m highlights.select [--config montages.toml] [--vetoes vetoes.txt]
+usage: python -m flashbacks.select [--config montages.toml] [--vetoes vetoes.txt]
                                    [--out out] [--clips FOLDER] [--only NAME]
 """
 import argparse
@@ -13,11 +14,56 @@ import re
 import tomllib
 from pathlib import Path
 
+from .media import clip_date
 from .plays import storyboard
 
 ORDERS = ("build", "score", "date")
 PICK_KEYS = {"top", "length", "min_kills", "max_kills", "min_badge", "min_score",
              "weapon", "agent", "from", "to"}
+# Everything else a [[montage]] may set, and what select passes on to render.
+RENDER_KEYS = {"aspect", "credit", "music", "slowmo", "title", "subtitle", "outro", "height"}
+MONTAGE_KEYS = {"name", "pick", "order"} | RENDER_KEYS
+EXAMPLE_CONFIG = Path(__file__).parent.parent / "montages.example.toml"
+
+
+def validate(m: dict) -> dict:
+    """Check one montage spec (a [[montage]] table, or the app's form); returns
+    it unchanged or raises ValueError naming the problem."""
+    name = m.get("name")
+    if not name or not isinstance(name, str) or any(c in name for c in '\\/:*?"<>|'):
+        raise ValueError(f"montage name {name!r}: needs a name usable as a file name")
+    if bad := set(m) - MONTAGE_KEYS:
+        raise ValueError(f"montage {name!r}: unknown keys {sorted(bad)}")
+    pick = m.get("pick", {})
+    if not isinstance(pick, dict):
+        raise ValueError(f"montage {name!r}: pick must be a table")
+    if bad := set(pick) - PICK_KEYS:
+        raise ValueError(f"montage {name!r}: unknown pick keys {sorted(bad)}")
+    if "length" in pick:
+        seconds(pick["length"])
+    for k in ("top", "min_kills", "max_kills", "min_badge"):
+        if k in pick and (not isinstance(pick[k], int) or pick[k] < 0):
+            raise ValueError(f"montage {name!r}: {k} must be a whole number >= 0")
+    if m.get("order", "build") not in ORDERS:
+        raise ValueError(f"montage {name!r}: order must be one of {ORDERS}")
+    if m.get("aspect", "16:9") not in ("16:9", "9:16"):
+        raise ValueError(f"montage {name!r}: aspect must be \"16:9\" or \"9:16\"")
+    if "height" in m and m["height"] not in (720, 1080, 1440, 2160):
+        raise ValueError(f"montage {name!r}: height must be 720, 1080, 1440 or 2160")
+    return m
+
+
+def load_config(path: Path | None = None) -> list[dict]:
+    """The [[montage]] list from path, else montages.toml, else the example."""
+    if path is None:
+        path = Path("montages.toml")
+        if not path.exists():
+            path = EXAMPLE_CONFIG
+    montages = tomllib.loads(Path(path).read_text(encoding="utf-8")).get("montage", [])
+    names = [m.get("name") for m in montages]
+    if len(set(names)) != len(names):
+        raise ValueError(f"{path}: montage names must be unique")
+    return [validate(m) for m in montages]
 
 
 def seconds(s: str | int | float) -> float:
@@ -31,9 +77,8 @@ def seconds(s: str | int | float) -> float:
 
 
 def date(play: dict) -> str:
-    """'2025.05.10 03.38.00' from 'Valorant 2025.05.10 - 03.38.00.03.DVR.mp4'."""
-    m = re.search(r"(\d{4}\.\d\d\.\d\d) - (\d\d\.\d\d\.\d\d)", play["clip"])
-    return f"{m[1]} {m[2]}" if m else play["clip"]
+    """'2025.05.10 03.38.00': the clip's recording date (see media.clip_date)."""
+    return play.get("date") or clip_date(Path(play["clip"])) or play["clip"]
 
 
 def labels(play: dict) -> list[dict]:
@@ -107,10 +152,8 @@ def read_vetoes(path: Path) -> dict[str, set[str]]:
 
 
 def select(plays: list[dict], m: dict, vetoed: set[str]) -> tuple[list[dict], dict]:
+    validate(m)
     pick = m.get("pick", {})
-    unknown = set(pick) - PICK_KEYS
-    if unknown:
-        raise ValueError(f"montage {m['name']!r}: unknown pick keys {sorted(unknown)}")
     matched = [p for p in plays if matches(p, pick)]
     pool = [p for p in matched if p["id"] not in vetoed]
     pool.sort(key=lambda p: (-p["score"], p["id"]))        # best first
@@ -125,30 +168,60 @@ def select(plays: list[dict], m: dict, vetoed: set[str]) -> tuple[list[dict], di
             kept.append(p)
             total += d
         pool = kept
-    how = m.get("order", "build")
-    if how not in ORDERS:
-        raise ValueError(f"montage {m['name']!r}: order must be one of {ORDERS}")
-    chosen = order(pool, how)
+    chosen = order(pool, m.get("order", "build"))
     stats = {"matched": len(matched), "vetoed": len(matched) - len(
                  [p for p in matched if p["id"] not in vetoed]),
              "total_s": round(sum(p["end"] - p["start"] for p in chosen), 2)}
     return chosen, stats
 
 
+def montage_doc(plays: list[dict], m: dict, vetoes: dict[str, set[str]]) -> tuple[dict, dict]:
+    """The play list for one montage spec, as render reads it, and its stats."""
+    vetoed = vetoes.get("*", set()) | vetoes.get(m["name"], set())
+    chosen, st = select(plays, m, vetoed)
+    doc = {"name": m["name"], **{k: m[k] for k in sorted(RENDER_KEYS | {"order"}) if k in m},
+           "length_s": seconds(m["pick"]["length"]) if "length" in m.get("pick", {}) else None,
+           "total_s": st["total_s"], "plays": chosen}
+    return doc, st
+
+
+def select_all(out: Path, montages: list[dict], vetoes: dict[str, set[str]] | None = None,
+               only: str | None = None, clips: Path | None = None) -> list[dict]:
+    """Write OUT/montages/<name>.json (and, with clips, a storyboard) for each
+    montage. Returns [{"name", "plays", "kills", "total_s", "matched", "vetoed"}]."""
+    plays = json.loads((out / "plays.json").read_text(encoding="utf-8"))
+    vetoes = vetoes or {}
+    dest = out / "montages"
+    dest.mkdir(exist_ok=True)
+    summary = []
+    for m in montages:
+        if only and m["name"] != only:
+            continue
+        doc, st = montage_doc(plays, m, vetoes)
+        (dest / f"{m['name']}.json").write_text(json.dumps(doc, indent=1), encoding="utf-8")
+        chosen = doc["plays"]
+        if chosen and clips:
+            storyboard(chosen, Path(clips), out, dest / f"{m['name']}.jpg")
+        summary.append({"name": m["name"], "plays": len(chosen),
+                        "kills": sum(len(p["kills"]) for p in chosen), **st})
+    return summary
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--config", default="montages.toml")
+    ap.add_argument("--config", help="montages file (default: montages.toml, else the example)")
     ap.add_argument("--vetoes", default="vetoes.txt")
     ap.add_argument("--out", default="out", help="folder holding plays.json")
     ap.add_argument("--clips", help="folder of the source clips (for the storyboards)")
     ap.add_argument("--only", help="only this montage")
     a = ap.parse_args()
     out = Path(a.out)
-    plays = json.loads((out / "plays.json").read_text(encoding="utf-8"))
-    montages = tomllib.loads(Path(a.config).read_text(encoding="utf-8")).get("montage", [])
+    try:
+        montages = load_config(Path(a.config) if a.config else None)
+    except ValueError as e:
+        raise SystemExit(str(e))
     names = [m["name"] for m in montages]
-    if len(set(names)) != len(names):
-        raise SystemExit("montages.toml: montage names must be unique")
+    plays = json.loads((out / "plays.json").read_text(encoding="utf-8"))
     vetoes = read_vetoes(Path(a.vetoes))
     for name in set(vetoes) - set(names) - {"*"}:
         print(f"warning: vetoes.txt names unknown montage {name!r}")
@@ -156,29 +229,14 @@ def main():
     for ids in vetoes.values():
         for pid in ids - known:
             print(f"warning: vetoes.txt names unknown play {pid!r}")
-    dest = out / "montages"
-    dest.mkdir(exist_ok=True)
-    for m in montages:
-        if a.only and m["name"] != a.only:
-            continue
-        vetoed = vetoes.get("*", set()) | vetoes.get(m["name"], set())
-        chosen, st = select(plays, m, vetoed)
-        doc = {"name": m["name"],
-               **{k: m[k] for k in ("aspect", "credit", "music", "order", "slowmo", "title", "subtitle", "outro")
-                  if k in m},
-               "length_s": seconds(m["pick"]["length"]) if "length" in m.get("pick", {}) else None,
-               "total_s": st["total_s"], "plays": chosen}
-        (dest / f"{m['name']}.json").write_text(json.dumps(doc, indent=1), encoding="utf-8")
-        kills = sum(len(p["kills"]) for p in chosen)
-        mins, secs = divmod(round(st["total_s"]), 60)
-        print(f"{m['name']}: {len(chosen)} plays, {kills} kills, {mins}m{secs:02d}s "
-              f"({st['matched']} matched, {st['vetoed']} vetoed)")
-        if not chosen:
+    for r in select_all(out, montages, vetoes, a.only, Path(a.clips) if a.clips else None):
+        mins, secs = divmod(round(r["total_s"]), 60)
+        print(f"{r['name']}: {r['plays']} plays, {r['kills']} kills, {mins}m{secs:02d}s "
+              f"({r['matched']} matched, {r['vetoed']} vetoed)")
+        if not r["plays"]:
             print("  warning: nothing picked")
-        elif a.clips:
-            storyboard(chosen, Path(a.clips), out, dest / f"{m['name']}.jpg")
     if a.clips:
-        print(f"storyboards -> {dest}")
+        print(f"storyboards -> {out / 'montages'}")
 
 
 if __name__ == "__main__":

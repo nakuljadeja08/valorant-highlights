@@ -1,10 +1,10 @@
 """Group detected kills into scored plays (M1), and draw a storyboard to check them.
 
-Reads OUT/kills.jsonl (from highlights.batch) and the saved kill-feed rows in
+Reads OUT/kills.jsonl (from flashbacks.batch) and the saved kill-feed rows in
 OUT/rows/, writes OUT/plays.json (best first) and, with --clips, a storyboard
 of the top plays to OUT/storyboard.jpg.
 
-usage: python -m highlights.plays [--out out] [--clips FOLDER] [--top 20]
+usage: python -m flashbacks.plays [--out out] [--clips FOLDER] [--top 20]
 """
 import argparse
 import json
@@ -17,7 +17,7 @@ import cv2
 import numpy as np
 
 from .killfeed import WHITE_HI, WHITE_LO
-from .media import TONEMAP, tool
+from .media import TONEMAP, clip_date, display_name, tool
 
 GAP_S = 6.0        # kills at most this far apart belong to one play
 LEAD_S = 3.0       # segment starts this long before the first kill's row appears
@@ -100,7 +100,7 @@ def group(kills: list[float]) -> list[list[float]]:
     return plays
 
 
-# M2 bonuses (from highlights.labels), at most 3.4 per play. Deliberately
+# M2 bonuses (from flashbacks.labels), at most 3.4 per play. Deliberately
 # enough for a 3-kill burst that finishes an ace (V badge) to outrank a plain
 # 4K burst, but never enough to lift a play past one with two more kills.
 BADGE_BONUS = {4: 1.0, 5: 2.0}        # play reaches the round's 4th kill / an ace
@@ -145,6 +145,8 @@ def plays_for(clip: dict, rows: Path, labels: dict | None = None) -> tuple[list[
             "id": f"{stem}#{ks[0]:.2f}", "clip": clip["clip"],
             "start": round(start, 2), "end": round(end, 2), "kills": ks,
             "hdr": clip["hdr"], "width": clip["width"], "height": clip["height"],
+            # recorded before dates were probed: read it from the file name
+            "date": clip.get("date") or clip_date(Path(clip["clip"])),
             **score(ks, lab),
             **({"labels": lab} if any(lab) else {})})
     return out, dropped
@@ -153,7 +155,7 @@ def plays_for(clip: dict, rows: Path, labels: dict | None = None) -> tuple[list[
 def build(out: Path) -> tuple[list[dict], dict]:
     clips = [json.loads(l) for l in (out / "kills.jsonl").read_text(encoding="utf-8").splitlines()
              if l.strip()]
-    lp = out / "labels.json"     # from highlights.labels (M2), optional
+    lp = out / "labels.json"     # from flashbacks.labels (M2), optional
     labels = json.loads(lp.read_text(encoding="utf-8")) if lp.exists() else {}
     plays, dropped = [], {}
     for c in clips:
@@ -197,7 +199,7 @@ def tile(rank: int, play: dict, clips: Path, out: Path, n_rows: int) -> np.ndarr
     head = np.zeros((44, THUMB_W, 3), np.uint8)
     cv2.putText(head, f"#{rank}  {len(play['kills'])}K  score {play['score']:.2f}",
                 (6, 19), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1, cv2.LINE_AA)
-    cv2.putText(head, f"{stem[9:]}  {play['start']:.1f}-{play['end']:.1f}s",
+    cv2.putText(head, f"{display_name(stem)}  {play['start']:.1f}-{play['end']:.1f}s",
                 (6, 38), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (180, 180, 180), 1, cv2.LINE_AA)
     return cv2.copyMakeBorder(np.vstack([head, img, strip]), 4, 4, 4, 4,
                               cv2.BORDER_CONSTANT, value=(40, 40, 40))

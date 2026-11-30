@@ -1,0 +1,219 @@
+# Open-source plan: a local montage app anyone can use
+
+Goal: anyone can download this repo, open a local homepage, import a folder of
+their own VALORANT clips, pick a kind of montage, and get a finished video,
+with game audio only and no music.
+
+## 1. Where the project stands (analysis)
+
+### What already works for anyone
+
+| Area | State | Why it matters |
+|---|---|---|
+| **Finding "your" kills** | Done, and **it doesn't depend on who you are**. `killfeed.py` finds the recording player's rows by the yellow-green outline, the chevron, and the teal→red layout. It never reads your name. | The "identify the user" step needs no account, name, or Riot API. It follows whoever's point of view was recorded. |
+| Grouping and scoring (`plays.py`) | Done. Uses no personal data. | |
+| Labels (`labels.py`) | Done: the badge from templates; the weapon and agent matched to example crops in `labels/`. | Only **14 agents and 9 weapons** have examples (the ones *you* played). Other people will get "unknown" clusters to name by hand. |
+| Selecting plays (`select.py`) | Done. Uses a `[[montage]]` spec in TOML. | This spec is already the right shape for a UI to fill in. |
+| Rendering (`render.py`) | Done: crossfades, 2× slow-mo on the last kill, title and outro cards, loudness normalization, 9:16 Shorts. | The montage types you described are mostly settings that already exist. |
+| Music | Optional per montage, and skipped if no file is given. | "No songs" is already supported; the app just doesn't offer music. |
+
+### API keys: none needed
+
+The whole pipeline runs locally (Python, OpenCV, NumPy, and ffmpeg). Nothing
+calls a web service (the code was searched for `http`, `requests`, `getenv`, and keys).
+**So there are no API keys to ask users for.** I recommend not building a key form
+until a feature needs one (see §6). The Riot API was considered and rejected:
+it needs an approved production key, and it gives match stats, not clip timestamps.
+
+### What stops other people from using it today
+
+| # | Blocker | Where | Fix |
+|---|---|---|---|
+| B1 | **ffmpeg must be NVENC by default.** Users without an NVIDIA GPU see the render fail. | `render.py` `--encoder` default `nvenc` | Pick the encoder automatically (§3.3) |
+| B2 | HDR tone-mapping defaults to libplacebo on **Vulkan**. | `render.py` `hw()` | Check whether it's available and fall back to zscale (§3.3) |
+| B3 | ffmpeg is looked up on PATH or **winget only** (Windows). | `media.py` `tool()` | Add macOS (Homebrew) and Linux, and check at startup |
+| B4 | Only `*.mp4` is read. | `batch.py:59` | Also accept `.mkv`, `.mov` |
+| B5 | Dates are parsed from **NVIDIA ShadowPlay filenames** only. | `select.py` `date()` | Add patterns for Medal, Outplayed, OBS, and AMD; fall back to ffprobe `creation_time`, then the file's modified time |
+| B6 | The label examples cover only the agents and weapons *you* used. | `labels/` | Ship a full set (§3.4) |
+| B7 | Every stage is a CLI with `main()` + argparse. There's no function a UI can call, and no progress callbacks. | all modules | Add a library API (§3.1) |
+| B8 | Detection was **checked on one player's footage** (7 clips by hand, 100 in a batch): 16:9/16:10, SDR/HDR. | `killfeed.py` thresholds | Validation and a confirmation step at import (§3.5) |
+| B9 | Personal files are in the repo: your paths in `montages.toml` / `MONTAGE_PLAN.md`, your `vetoes.txt`, and music entries. There's no LICENSE. | repo root | Clean up for publishing (§2) |
+| B10 | There are no tests or CI. | none | §5 |
+
+### Detection risks to check before calling it "works for anyone"
+
+These are untested, not known failures:
+- **Stretched 4:3 / 5:4 resolutions** (common in competitive play): the HUD is stretched sideways, so the crop width and the row x-positions may be off.
+- **21:9 ultrawide**: the kill feed may sit at a different x-position.
+- **Colorblind modes** (Deuteranopia, Protanopia, Tritanopia): these may change the red/teal row colors that tell a kill from a death.
+- Other in-game languages: rows are fingerprinted by white text, so this is probably fine, but it needs checking.
+- 30 fps recordings, and very low bitrates (Medal free tier): sampling runs at 4 fps, so this is probably fine.
+
+## 2. Phase 0: prepare the repo for publishing (≈ half a day)
+
+- Add `LICENSE` (MIT recommended: simple, and it allows reuse).
+- Rename `montages.toml` → `montages.example.toml`, with no music and no personal paths. Have `.gitignore` ignore the real `montages.toml` and `vetoes.txt`.
+- Move `MONTAGE_PLAN.md` to `docs/history/`, or remove your paths from it.
+- Rewrite the README for a newcomer: what the project is, a GIF, install steps, and "open the app".
+- Add a Riot fan-content disclaimer ("not endorsed by Riot Games…"), and don't name the project in a way that implies an official tool (for example, *Flashbacks*, not "VALORANT Montage Maker").
+- Decide whether to remove the music feature completely or keep it CLI-only. **Recommendation: keep the code, keep it out of the UI and the example config.** It costs nothing, and the app stays "no songs".
+- `CONTRIBUTING.md` and issue templates, including a "missed / wrong kill" template that asks for the contact-sheet tile. Warn reporters that tiles show other players' names.
+
+## 3. Phase 1: make the engine portable (≈ 3–5 days, **do this before the UI**)
+
+### 3.1 Library API
+Split each stage into a pure function plus a thin CLI:
+
+```python
+# highlights/api.py
+detect(clips: list[Path], out: Path, workers=4, progress=cb, cancel=evt) -> None
+build_plays(out: Path) -> list[Play]
+label(out: Path) -> dict
+select(plays, spec: MontageSpec, vetoed: set[str]) -> list[Play]
+render(spec: MontageSpec, plays, clips: Path, out: Path, progress=cb, cancel=evt) -> Path
+```
+- `progress(stage, done, total, msg)` callbacks, and a cancel `threading.Event` checked between clips and segments.
+- `MontageSpec`: a dataclass for one `[[montage]]` entry, with validation. TOML, the UI, and the API all use it.
+- Use ffmpeg's `-progress pipe:1` in render to report real percentages.
+
+### 3.2 Clip import
+- Extensions: `.mp4 .mkv .mov`. Probe each file once: resolution, fps, HDR, duration, creation time.
+- Dates: a list of filename patterns for recorders (ShadowPlay, Medal, Outplayed, OBS, AMD), then ffprobe `creation_time`, then the file's modified time.
+- Work **in place**: never copy a user's 100 GB folder.
+
+### 3.3 Encoder and tone-mapping detection (`media.capabilities()`)
+On first run, try a 1-frame encode with each encoder and cache the results:
+`h264_nvenc → hevc/h264_qsv → h264_amf → h264_videotoolbox → libx264`.
+For tone-mapping, check for the `libplacebo` filter and Vulkan device, then `zscale`; if neither exists, warn that HDR clips will look washed out.
+Make **1080p60 the default output**: 1440p with libx264 on a CPU is very slow. 1440p stays an option.
+
+### 3.4 Full label set
+- Collect one example row per agent (~28) and per weapon (~19, plus abilities that kill, such as Showstopper or Blade Storm, as "Ability"). The best source is crops from your own and contributors' footage, in the same 800×52 normalized format that `batch` already saves.
+- An unknown label must never block a montage: it becomes `"?"`, and agent/weapon filters skip it.
+- In the app, a "Name these" screen shows `out/labels/new/<kind>/` clusters, and naming one writes the example into the user's **local** `labels/` folder, not the repo's.
+
+### 3.5 Make "who is the player" trustworthy for strangers
+- **Calibration at import:** detect kills in the first 3 clips, then show the contact sheet ("we found these as *your* kills: right?"). The user can mark false positives or report misses before the long batch runs.
+- If a clip yields 0 kills and 0 deaths, flag it ("check your resolution / colorblind setting").
+- Make the thresholds settings-aware: read the clip's aspect ratio and, for 4:3/5:4, scale the crop width by the stretch factor. Add colorblind presets for the row colors once there is footage to measure them.
+- Build a small public **validation set** of row crops and a few short clips from volunteers. Record the score per setting in `docs/compatibility.md`.
+
+## 4. Phase 2: the local homepage (≈ 5–8 days)
+
+### 4.1 Stack (recommended)
+- **FastAPI + uvicorn** backend, bound to `127.0.0.1` only.
+- **Plain HTML/JS front end** (or HTMX), served as static files. There's no Node build step, so installing stays at `pip install`.
+- Launch: `python -m flashbacks.app` starts the server and opens `http://127.0.0.1:8765`.
+- Jobs run in a background worker (a process pool for detection, a thread for ffmpeg), and progress streams to the page over Server-Sent Events. Job state is written to disk so a page reload or app restart picks it back up. Detection is already resumable through `kills.jsonl`.
+- Alternatives considered: Gradio is faster to build but hard to shape into a polished multi-step flow. Tauri or Electron gives a real desktop app with native file dialogs, but adds a JS toolchain and per-OS builds. Wrapping the web app later remains an option (Phase 3).
+
+### 4.2 Projects and storage
+`~/Flashbacks/projects/<name>/` holds `project.json` (the clip folder, settings, montage specs, vetoes), the `out/` stage outputs, and `renders/`. The source clips stay where they are.
+
+### 4.3 Pages
+
+1. **Home**: new project, recent projects, and a system check (ffmpeg found? which encoder? HDR tone-mapping available?) with install steps for each OS if something's missing.
+2. **Import**
+   - "Choose folder": the server opens the OS folder picker (`tkinter.filedialog.askdirectory`, which works because the app runs locally), or you paste a path. The clips are read in place.
+   - Drag and drop for a handful of files: these are copied into the project.
+   - A table of clips with duration, resolution, HDR, and date, and checkboxes to exclude some.
+3. **Analyze**: calibration (§3.5), then the batch with a progress bar per clip, an ETA (~70 s per clip on 4 workers today), and cancel/resume.
+4. **Review plays**: a storyboard grid of plays with a thumbnail, kills, badge, weapon, agent, and score. Clicking a play previews its footage in the browser: the server serves the source file with HTTP range requests and the player seeks to the play's start. Toggle **exclude** (replaces `vetoes.txt`), and flag "not my kill" (feeds the validation set if the user chooses to share it).
+5. **Create montage**: preset cards (§4.4), then an options panel, then a live preview of which plays are picked, and the total length.
+6. **Renders**: a queue with progress, an inline player for the result, "Open folder", and "Render again" with changes. Segments are already cached, so re-renders are fast.
+7. **Settings**: encoder, quality, output resolution, workers, and the output folder. **No API key fields** (see §6).
+
+### 4.4 Montage types (presets → `MontageSpec`)
+
+| Preset | What it does | Spec | Engine work |
+|---|---|---|---|
+| **Highlights** (plain) | Your best plays, crossfaded, real speed | `pick.length`, `order="build"`, `slowmo=false` | none |
+| **Slow-mo finisher** | As above, with the last kill of each play at ½ speed | `slowmo=true` | none (exists) |
+| **Multi-kills / Aces** | Only rounds with 4K or 5K | `min_badge=4, min_kills=2` | none |
+| **Headshots only** | Plays where every kill is a headshot | new `headshot=true` filter | small (labels have it) |
+| **Weapon focus** | Sheriff-only, Operator-only… (dropdown filled from your labels) | `weapon=` | none |
+| **Agent focus** | One agent | `agent=` | none |
+| **Session recap** | Everything in the order it was played, for a date range | `order="date", from/to` | none |
+| **Shorts pack** | One 9:16 vertical per play, with the kill feed enlarged | `aspect="9:16"` | none |
+
+Options on every preset: target length or number of plays, order (build / score / date), transition (crossfade / hard cut), slow-mo (off / last kill / every kill, ½ or ¼ speed), title / subtitle / outro text, and resolution.
+
+New effects for later (render work, each about 0.5–1 day): slow-mo on every kill, freeze-frame and zoom on the final kill, a kill-feed zoom overlay on the landscape cut, a kill counter overlay, hard cuts, and speed ramps instead of a step to ½ speed.
+
+## 5. Phase 3–4: packaging and quality (≈ 4–5 days)
+
+- `pyproject.toml` with an entry point (`flashbacks` → opens the app), installable with `pipx install` or `uv tool install`.
+- Optional Windows one-click: a PyInstaller bundle. If it bundles ffmpeg, use an **LGPL** build, or ask users to install ffmpeg themselves. Bundling a GPL build brings GPL obligations.
+- Tests: unit tests on saved row PNGs (kill / death / teammate / foliage cases for `kind()`, fingerprint matching, and label matching); `plays`/`select` tests on JSON fixtures; a render smoke test on a 5-second synthetic clip with libx264.
+- GitHub Actions on Windows and Linux: lint, tests, and the smoke render.
+
+## 6. API keys, if a feature ever needs one
+
+Nothing in this plan needs a key. If you add a feature that does (for example, an AI-written title and description, or uploading straight to YouTube):
+- YouTube upload uses OAuth (the user signs in), not a pasted key.
+- For a pasted key: a Settings field, stored with the OS keyring (the `keyring` package), never in the project folder or the repo, sent only to that provider, and the feature hides itself when no key is set.
+
+## 7. Order of work and estimates
+
+| Phase | Work | Estimate |
+|---|---|---|
+| 0 | Repo clean-up, license, README, disclaimer | 0.5 day |
+| 1 | Library API, import, encoder detection, full labels, calibration | 3–5 days |
+| 2 | Local web app: import → analyze → review → create → render | 5–8 days |
+| 3 | Packaging (pipx; optional Windows bundle) | 2–3 days |
+| 4 | Tests, CI, compatibility docs | 2 days |
+| later | New effects, colorblind / stretched-resolution support | as footage arrives |
+
+Ship an early **v0.1** after Phases 0–1 plus the Import → Analyze → Create → Render pages, using only the presets that need no engine work. Add Review, Settings, and new effects in v0.2.
+
+## 8. Main risks
+
+1. **Detection on other people's settings** (§1): the biggest risk. Calibration at import and the validation set reduce it, but there's no proof until volunteers send footage.
+2. **Render speed without a GPU**: the 1080p default and segment caching help, and the UI should show an ETA.
+3. **Riot IP**: the label crops are game icons. Keep the project free and non-commercial, add the disclaimer, and don't use Riot logos.
+4. **Privacy**: clips and contact sheets show other players' names. Everything stays local, and anything shared through issues is opt-in, with a warning.
+
+## 9. Labelling every agent (and weapon)
+
+### What "agent" means today
+`labels.py` reads two things from each of your kill-feed rows: the **portrait of
+the agent you played** (just right of the chevron) and the **weapon icon**.
+It names them by matching against example crops in `labels/<kind>/`. The repo
+ships examples for the 14 agents and 9 weapons you played. Anyone else gets
+`None` for the rest, plus clusters in `out/labels/new/` to name by hand.
+Unknown labels never block a montage (tested): they only fail a
+weapon filter, on purpose.
+
+### Options
+
+| Option | How | Pros | Cons |
+|---|---|---|---|
+| **A. Generate examples from the game's own kill-feed art** (recommended) | valorant-api.com (unofficial, community-run, no key) lists a `killfeedPortrait` for every playable agent (~30) and a `killStreamIcon` for every weapon. A maintainer script `tools/make_label_examples.py` downloads them once, composites each portrait onto the row's teal background, scales it to kill-feed size (48 px tall, as in the 800×52 row crops), and writes `labels/agent/<Name>__art.png` / `labels/weapon/<Name>__art.png`. | Covers every agent and weapon at once; a new agent is one rerun of the script | Art isn't a screen capture: the in-game portrait is compressed, blended and sometimes HDR tone-mapped. **It must be validated first** (below). |
+| B. Community crops | Contributors PR the crops from `out/labels/new/` (no names in them). | Exact match to real footage | Slow; coverage depends on who plays what |
+| C. A trained classifier | A small CNN on crops | Robust | Needs a labelled dataset (which A and B produce), adds a heavy dependency; overkill for ~50 classes |
+
+### Recommended path
+1. **Validate A on data we already have.** Generate art examples for the 14
+   agents and 9 weapons you've labelled. Hide the real examples, and label your
+   334 rows with art examples only. If the art examples name ≥ 95% the same as
+   today, ship them for all agents. If not, tune `agent_vec` (compare only
+   the face area, blur both sides) or fall back to B.
+2. **Keep both kinds of example.** Real crops and art examples sit side by side
+   (`Jett__1.png` real, `Jett__art.png` generated). The nearest one wins, so
+   real crops still win where art is imperfect.
+3. **Abilities as weapons.** Ability kills (Showstopper, Blade Storm, Hunter's
+   Fury…) show the ability icon in the weapon slot. The same API lists each
+   ability's `displayIcon`, so the same script can emit
+   `labels/weapon/Ability-<Agent>-<Name>__art.png`. That also enables an
+   "ability kills" montage.
+4. **Victim agent (new).** The right end of each row shows the victim's
+   portrait. Reading it with the same examples allows "kills on Jett" and
+   "Operator kills on Chamber" filters.
+5. **New agents.** Rerun the script each patch, or have CI open a PR when the
+   API lists an agent `labels/` doesn't have.
+
+### Legal note
+The art is Riot's. Riot's fan-content policy allows free, non-commercial fan
+projects to use game assets, which is the same footing as the screen crops
+already in `labels/`. Keep the disclaimer, keep Flashbacks free, and generate
+small kill-feed-sized crops only.

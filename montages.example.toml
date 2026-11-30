@@ -1,0 +1,65 @@
+# Which plays go into which video. Copy this file to montages.toml and edit
+# it (montages.toml is yours and is not committed). One [[montage]] per video:
+#   python -m flashbacks.select --clips "C:\path\to\clips"
+# writes out/montages/<name>.json (+ a storyboard .jpg) for each, and
+#   python -m flashbacks.render --clips "C:\path\to\clips"
+# renders them to out/renders/.
+#
+# pick: every key narrows the pool (AND); then the best plays by score are kept
+#   top       = 20             at most this many plays
+#   length    = "3m30s"        best plays, by score, until the next would not fit
+#   min_kills / max_kills      kills in the play (a burst <= 6 s apart)
+#   min_badge = 4              play reaches the round's IV (4th kill) or V (ace)
+#   min_score = 6.0
+#   weapon    = "Sheriff"      every kill used it (or one of a list); unnamed weapons fail
+#   agent     = "Cypher"       the agent you played (or a list)
+#   from / to = "2025.04"      clip date, any prefix of YYYY.MM.DD (inclusive)
+# order: "build" (default: open with the 2nd best, rise, end on the best),
+#        "score" (best first) or "date" (as played)
+# Render options:
+#   title     = "Best Of"      opening card; subtitle defaults to "N plays · K kills"
+#   subtitle  = ""             ("" for none)
+#   outro     = "..."          closing card
+#   slowmo    = false          turn off the 2x slow-mo on each play's last kill
+#   aspect    = "9:16"         one vertical Short per play instead of one video
+#   height    = 1440           720, 1080 (default), 1440 or 2160
+# Audio is the game's own, loudness-normalized for YouTube.
+# Leave a play out by adding its id to vetoes.txt (one per line; prefix with
+# "<montage name>: " to leave it out of that video only).
+
+[[montage]]
+name   = "highlights"              # your best plays at real speed
+pick   = { length = "3m" }
+slowmo = false
+title  = "Highlights"
+outro  = "Thanks for watching"
+
+[[montage]]
+name   = "slowmo-finishers"        # the same, with each play's last kill at half speed
+pick   = { length = "3m" }
+title  = "Highlights"
+outro  = "Thanks for watching"
+
+[[montage]]
+name   = "aces-and-4ks"            # rounds you took 4 or 5 kills in, from 2+ kill bursts
+pick   = { min_badge = 4, min_kills = 2 }
+title  = "Aces & 4Ks"
+outro  = "Thanks for watching"
+
+[[montage]]
+name   = "sheriff"                 # every kill with the Sheriff
+pick   = { weapon = "Sheriff" }
+title  = "Sheriff Only"
+
+[[montage]]
+name   = "recap"                   # everything, in the order you played it
+pick   = { min_kills = 1 }
+order  = "date"
+slowmo = false
+title  = "Session Recap"
+
+[[montage]]
+name   = "shorts"                  # one vertical Short per play
+pick   = { top = 10, min_kills = 3 }
+order  = "score"
+aspect = "9:16"

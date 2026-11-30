@@ -1,0 +1,54 @@
+"""End to end on synthetic clips: detection finds nothing (and says so), and a
+montage of made-up plays renders with libx264 at 720p, with title and outro."""
+import json
+import threading
+
+import pytest
+
+from flashbacks import api, media
+from flashbacks.jobs import Cancelled
+
+
+def test_detection_on_a_clip_without_a_kill_feed(clips, tmp_path):
+    seen = []
+    recs = api.detect(api.find_clips(clips), tmp_path, workers=2,
+                      progress=lambda d, t, m: seen.append((d, t, m)))
+    assert len(recs) == 2
+    for r in recs:
+        assert r["kills"] == [] and r["note"] == "no kill-feed rows found"
+        assert r["date"].startswith("2025.")
+    assert seen[-1][0] == seen[-1][1] == 2
+    # resumable: a second run has nothing to do
+    assert api.detect(api.find_clips(clips), tmp_path) == []
+
+
+def fake_plays(clips):
+    return [{"id": f"{c.stem}#2.00", "clip": c.name, "start": 1.0, "end": 5.0,
+             "kills": [2.0, 3.5], "hdr": False, "width": 1280, "height": 720,
+             "date": media.clip_date(c), "score": 3.0 - i}
+            for i, c in enumerate(api.find_clips(clips))]
+
+
+def test_montage_and_render(clips, tmp_path):
+    (tmp_path / "plays.json").write_text(json.dumps(fake_plays(clips)), encoding="utf-8")
+    doc = api.montage(tmp_path, {"name": "test", "pick": {"top": 2}, "title": "Test",
+                                 "outro": "Bye", "height": 720})
+    assert len(doc["plays"]) == 2 and doc["height"] == 720
+    steps = []
+    r = api.render(doc, clips, tmp_path, encoder="x264",
+                   progress=lambda d, t, m: steps.append((d, t)))
+    assert r["path"].exists() and steps[-1] == (3, 3)
+    info = media.probe(r["path"])
+    assert (info["width"], info["height"]) == (1280, 720)
+    # 2 cards of 2.5 s + 2 plays of 4 s (slow-mo adds 1.5 s each), 3 crossfades of 0.4 s
+    assert abs(info["duration"] - (5 + 2 * 5.5 - 3 * 0.4)) < 0.3
+
+
+def test_render_can_be_cancelled(clips, tmp_path):
+    (tmp_path / "plays.json").write_text(json.dumps(fake_plays(clips)), encoding="utf-8")
+    doc = api.montage(tmp_path, {"name": "c", "pick": {}, "height": 720})
+    stop = threading.Event()
+    stop.set()
+    with pytest.raises(Cancelled):
+        api.render(doc, clips, tmp_path, encoder="x264", workers=1, cancel=stop)
+    assert not (tmp_path / "renders" / "c.mp4").exists()

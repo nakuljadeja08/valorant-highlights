@@ -1,98 +1,108 @@
-# valorant-highlights
+# Flashbacks
 
-Turns a folder of VALORANT replay clips into kill timestamps, and (next) into a
-montage, by reading the in-game kill feed with OpenCV.
+Turn a folder of your VALORANT clips into montages, automatically.
 
-## Setup
+Flashbacks reads the in-game kill feed to find **your** kills, with no account,
+API key or in-game name needed. It groups the kills into plays, scores them, and cuts
+them into videos: a best-of, aces only, one weapon or one agent, a session recap,
+or a pack of vertical Shorts. Everything runs on your own computer, and the
+videos use the game's own audio.
 
-Needs Python 3.11+ and ffmpeg (`winget install Gyan.FFmpeg`). ffmpeg is found on
-`PATH`, in a winget install, or in `FFMPEG_DIR`.
+> Flashbacks is a free fan project. It isn't endorsed by Riot Games and doesn't
+> reflect the views or opinions of Riot Games or anyone officially involved in
+> producing or managing Riot Games properties. Riot Games, VALORANT, and all
+> associated properties are trademarks or registered trademarks of Riot Games, Inc.
+
+## Status
+
+The command-line pipeline works end to end. A local homepage, where you
+import clips and pick a montage style in the browser, is next: see
+[docs/OPEN_SOURCE_PLAN.md](docs/OPEN_SOURCE_PLAN.md).
+
+## Install
+
+You need **Python 3.11+** and **ffmpeg**.
+
+| OS | ffmpeg |
+|---|---|
+| Windows | `winget install Gyan.FFmpeg` |
+| macOS | `brew install ffmpeg` |
+| Linux | `sudo apt install ffmpeg` (or your distro's package) |
 
 ```powershell
+git clone https://github.com/nakuljadeja08/valorant-highlights flashbacks
+cd flashbacks
 python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m pip install -r requirements.txt     # macOS/Linux: .venv/bin/python
 ```
 
-## Find kills
+Check what your machine can do (encoder, HDR tone-mapping, font):
 
 ```powershell
-.venv\Scripts\python -m highlights.killfeed "C:\path\to\clip.mp4" --debug
+.venv\Scripts\python -m flashbacks.media
 ```
 
-Prints one JSON line per clip, e.g.
-`{"clip": "...", "kills": [12.5, 15.5, 20.5, 24.0, 58.75], "deaths": [63.5]}`.
-With `--debug`, writes `out/<clip>-kills.jpg`: one tile per row it counted,
-labelled KILL or DEATH, so you can check each hit by eye.
+Flashbacks encodes on your GPU when it can (NVIDIA NVENC, Intel Quick Sync,
+AMD AMF, Apple VideoToolbox) and falls back to libx264 on the CPU.
 
-Whole folder (parallel, resumable; one JSON line per clip in `out/kills.jsonl`,
-plus each kill's feed row in `out/rows/` and a sheet per clip in `out/sheets/`):
+## Make a montage
+
+Point every step at the folder your recorder saves clips to (NVIDIA Instant
+Replay, AMD ReLive, OBS, Medal, Outplayed and others: `.mp4`, `.mkv` or `.mov`).
 
 ```powershell
-.venv\Scripts\python -m highlights.batch "C:\path\to\clips" --out out --workers 4
+# 1. find your kills in every clip (resumable; about a minute per clip on 4 workers)
+.venv\Scripts\python -m flashbacks.batch "C:\path\to\clips" --workers 4
+
+# 2. name each kill's weapon, agent and multi-kill badge
+.venv\Scripts\python -m flashbacks.labels
+
+# 3. group kills into scored plays
+.venv\Scripts\python -m flashbacks.plays --clips "C:\path\to\clips"
+
+# 4. pick the plays for each video (copy montages.example.toml to montages.toml to make your own)
+.venv\Scripts\python -m flashbacks.select --clips "C:\path\to\clips"
+
+# 5. render
+.venv\Scripts\python -m flashbacks.render --clips "C:\path\to\clips"
 ```
 
-## Group kills into plays
+Videos land in `out/renders/`. Try `--first 3` on step 1 first and look at
+`out/sheets/`: each sheet shows the kill-feed rows counted as yours, so you can
+check that detection works with your settings before you analyze a whole folder.
+
+### Montage styles
+
+Each `[[montage]]` in `montages.toml` is one video. See
+[montages.example.toml](montages.example.toml) for every option:
+
+- **Highlights**: your best plays up to a length, crossfaded.
+- **Slow-mo finishers**: each play's last kill at half speed (on by default; `slowmo = false` turns it off).
+- **Aces & 4Ks**: `pick = { min_badge = 4 }`.
+- **One weapon / one agent**: `pick = { weapon = "Sheriff" }`, `pick = { agent = "Jett" }`.
+- **Session recap**: `order = "date"`, optionally `from` / `to` a date.
+- **Shorts**: `aspect = "9:16"` gives one vertical video per play, with the kill feed enlarged.
+
+Leave a play out by putting its id in `vetoes.txt`.
+
+### Upload kits
 
 ```powershell
-.venv\Scripts\python -m highlights.plays --out out --clips "C:\path\to\clips" --top 20
+.venv\Scripts\python -m flashbacks.publish
 ```
 
-Groups each clip's kills (≤ 6 s apart) into scored plays with stable ids
-(`<clip stem>#<first kill time>`), drops repeated kill-feed rows, and writes
-`out/plays.json` (best first) plus `out/storyboard.jpg` for the top plays.
-See `MONTAGE_PLAN.md` (M1) for the scoring and the duplicate rule.
+This writes a title, a description with one chapter per play, tags, and a
+thumbnail for each video to `out/publish/`. Nothing is uploaded.
 
-## Label each kill
+### Use it from Python
 
-```powershell
-.venv\Scripts\python -m highlights.labels --out out --sheets
+```python
+from flashbacks import api
+clips = api.find_clips("C:/path/to/clips")
+api.analyze(clips, "out")
+doc = api.montage("out", {"name": "best", "pick": {"length": "2m"}, "title": "Best Of"})
+api.render(doc, "C:/path/to/clips", "out")
 ```
-
-Reads every saved kill-feed row and writes `out/labels.json`:
-`{"<clip stem>@<time>": {"badge": 4, "weapon": "Vandal", "agent": "Jett", "headshot": true, "wallbang": false}}`.
-`badge` is the round's multi-kill counter (3/4/5 for III/IV/V; 0 for a round's
-first two kills, which show none). Weapons, agents and the headshot / wallbang
-icons are named by example: each is matched to the nearest image in
-`labels/<kind>/<Name>__*.png`. Anything that matches nothing is grouped into
-clusters in `out/labels/new/<kind>/`; name a cluster by copying its `.png`
-into `labels/<kind>/<Name>__<n>.png` and rerun. `--sheets` writes a contact
-sheet per label to `out/labels/` for checking by eye. Run it before
-`highlights.plays`, which adds the labels to each play and its score.
-
-## Pick the plays for each video
-
-```powershell
-.venv\Scripts\python -m highlights.select --clips "C:\path\to\clips"
-```
-
-Each `[[montage]]` in `montages.toml` picks plays by score, kills, multi-kill
-badge, weapon, agent or date, up to a count or a length, and orders them.
-Writes `out/montages/<name>.json` plus a storyboard per montage. Leave a play
-out by adding its id to `vetoes.txt`. The keys are listed at the top of `montages.toml`.
-
-## Render the videos
-
-```powershell
-.venv\Scripts\python -m highlights.render --clips "C:\path\to\clips"
-```
-
-Renders every montage from `out/montages/` to `out/renders/<name>.mp4`
-(1440p60 SDR, crossfades, 2× slow-mo on each play's last kill, title and
-outro cards from `montages.toml`, loudness-normalized), or one 1080×1920 Short per
-play for a montage with `aspect = "9:16"`. HDR clips are tone-mapped on the GPU
-(Vulkan; `--tonemap zscale` for the CPU). Each play's footage is cached in
-`out/segments/`, so re-rendering after a change is fast.
-
-## Prepare the uploads
-
-```powershell
-.venv\Scripts\python -m highlights.publish
-```
-
-Writes `out/publish/<name>/`: a title, a description with one chapter per
-play, tags, and a thumbnail for each video, plus a title and description per
-Short. Nothing is uploaded; paste them into YouTube Studio. A longer write-up
-of the pipeline is in `docs/how-it-works.md`.
 
 ## How it works
 
@@ -104,33 +114,27 @@ of the pipeline is in `docs/how-it-works.md`.
    top and bottom edge, lined up, bright and clearly yellower than the row's
    inside. That rules out yellow portraits (Killjoy) and foliage behind the
    see-through feed. A kill row must also show the outline's chevron, the
-   point left of your portrait: a teammate's row over an orange wall blends
-   to the same yellow-green along its edges, but has no point.
-3. Your name doesn't matter ("Me", or your account name): the row's colours
-   do. Teal (your team) left of red, outlined at the left, is a kill; red left
-   of teal, outlined at the right, is your death. A teal-on-teal row (an
-   ability killing a teammate) is neither.
+   point left of your portrait.
+3. Your name doesn't matter: the row's colours do. Teal (your team) left of
+   red, outlined at the left, is a kill; red left of teal, outlined at the
+   right, is your death.
 4. Each row is fingerprinted by the white text and icons of its weapon and
-   victim, which don't change with the background. A row counts once it shows
-   in two consecutive frames. Rows only scroll up, so a match in the same or a
-   higher slot is the same row seen again; an identical row in a lower slot is
-   a new kill (a revived enemy killed again with the same gun).
+   victim. A row counts once it shows in two consecutive frames; rows only
+   scroll up, so an identical row in a lower slot is a new kill.
+5. Weapons and agents are named by matching against example crops in
+   `labels/<kind>/<Name>__<n>.png`. Anything unmatched is grouped into
+   clusters in `out/labels/new/<kind>/`. Name one by copying it to
+   `~/.flashbacks/labels/<kind>/<Name>__1.png`, then run step 2 again.
 
-## Status
+A longer write-up is in [docs/how-it-works.md](docs/how-it-works.md).
 
-Checked by hand on 7 clips (SDR and HDR, 16:9 and 16:10, three different
-in-game names): 26/26 kills at the right times, 0 false kills, including an
-ace, a Clove revived and killed twice, and two rows that land in the same
-frame. Deaths are best-effort (1 of 3 visible deaths found): the outline on
-a death row is short and often below the line-length threshold.
+### Tested with
 
-Known gaps / next:
-- [x] Rows count as yours by layout and outline, under any in-game name.
-- [x] Batch a whole folder (`highlights.batch`).
-- [x] Read the multi-kill badge (III–V), weapon, agent and headshots (`highlights.labels`).
-- [x] Pick plays per video from `montages.toml` (`highlights.select`).
-- [x] Cut 1440p60 SDR segments around each play (pillarbox 16:10 clips) and
-      assemble them with crossfades; Shorts in 9:16 (`highlights.render`).
-- [x] 2× slow-mo on each play's last kill; title and outro cards.
-- [x] Upload kits: titles, chaptered descriptions, tags, thumbnails (`highlights.publish`).
-- [ ] Music and beat-synced cuts.
+16:9 and 16:10, SDR and HDR, NVIDIA Instant Replay clips: 26/26 kills found on
+7 clips checked by hand, and 0 false kills. Not tested yet: stretched 4:3 / 5:4
+resolutions, 21:9, colorblind modes, and other recorders. If detection misses
+kills on your setup, please open an issue (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+
+## License
+
+[MIT](LICENSE)
