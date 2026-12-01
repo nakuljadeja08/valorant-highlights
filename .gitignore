@@ -18,3 +18,5 @@ vetoes.txt
 build/
 dist/
 *.egg-info/
+# your local Claude Code / editor settings
+.claude/
