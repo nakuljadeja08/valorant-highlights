@@ -63,6 +63,21 @@ Keep changes small and measured. Each threshold in `killfeed.py` and
 threshold, update the comment and say in the pull request how many rows or
 clips you checked.
 
+## Screenshots
+
+Take them from the made-up demo project, never from your own clips (they show
+your name, teammates and match history):
+
+```powershell
+.venv\Scripts\python tools/demo_home.py $env:TEMP\fb-demo
+$env:FLASHBACKS_HOME = "$env:TEMP\fb-demo"; .venv\Scripts\flashbacks --no-browser --port 8767
+```
+
+The README's `docs/images/create.png` is http://localhost:8767/#/p/ranked-season/create
+at 1280 px wide, cut off above the play thumbnails (the demo has no clips, so
+they are empty). The home page shows your ffmpeg path, which can include your
+user name.
+
 ## When a new agent or weapon comes out
 
 ```powershell

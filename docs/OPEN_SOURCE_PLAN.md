@@ -18,7 +18,8 @@ with notes where things changed.
 - [x] README rewritten for newcomers, `CONTRIBUTING.md`, and issue templates
       (detection problem, label)
 - [x] Music kept in the code and the CLI, left out of the app and the example
-- [ ] A GIF or screenshot in the README
+- [x] A screenshot in the README, from a made-up demo project
+      (`tools/demo_home.py`), so no real clips or names show
 
 **Phase 1: portable engine** (done, PR #7; labels in PRs #9 and #10)
 - [x] Library API (`flashbacks/api.py`) with progress callbacks and cancel
