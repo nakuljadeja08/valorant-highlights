@@ -72,7 +72,8 @@ with notes where things changed.
 - [ ] A lint step in CI
 
 **Next, not started**
-- [ ] Ability kills named from the ability icons (5 of the 12 unnamed weapons)
+- [x] Ability kills named from the ability icons. On your rows: Hunter's Fury
+      ×3 and Shock Bolt ×1, unnamed weapons 12 → 8, nothing else changed
 - [ ] The victim's agent
 - [ ] Your agent's portrait crop lands on the "Me" tag or a name on some rows
       (4 of the 7 unnamed agents)
@@ -294,7 +295,9 @@ Ship an early **v0.1** after Phases 0–1 plus the Import → Analyze → Create
 >   - 2 rows covered by an on-screen overlay;
 >   - 2 wallbang icon variants;
 >   - 4 guns with scenery touching the icon.
-> - **Not done yet:** ability icons as weapons, and reading the victim's agent.
+> - **Abilities (done later):** 120 ability icons, matched only against your
+>   own agent's abilities; an ability kill is stored as its "weapon".
+> - **Not done yet:** reading the victim's agent.
 
 ### What "agent" means today
 `labels.py` reads two things from each of your kill-feed rows: the **portrait of

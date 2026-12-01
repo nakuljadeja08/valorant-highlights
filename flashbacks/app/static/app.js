@@ -410,7 +410,7 @@ async function playsTab(p, el) {
 
 // Names: what Flashbacks couldn't name, grouped; name a group once and every
 // kill like it gets the name. Names are saved on this computer only.
-const KIND_LABEL = { weapon: "Weapon", agent: "Your agent", icon: "Icon" };
+const KIND_LABEL = { weapon: "Weapon", agent: "Your agent", icon: "Icon", ability: "Ability" };
 const fileUrl = (pid, rel) => `/api/projects/${enc(pid)}/file/${rel.split("/").map(enc).join("/")}`;
 
 async function namesTab(p, el) {
@@ -454,11 +454,12 @@ async function namesTab(p, el) {
         <div class="rows">${raw(c.rows.slice(0, 3).map((r) => `<img loading="lazy" alt="A kill-feed row it was cut from" src="${fileUrl(p.id, `rows/${r}.png`)}">`).join(""))}</div>
         <p class="small muted" style="margin:0">${c.guess ? `Closest known: ${c.guess} (${Math.round(c.score * 100)}% alike; ${c.kind === "agent" ? 75 : 80}% names it)` : " "}</p>
         <form class="row" data-name="${c.id}">
-          <input name="name" list="names-${c.kind}" placeholder="${c.kind === "icon" ? "headshot or wallbang" : `Name this ${c.kind}`}" required maxlength="40" class="grow" aria-label="Name for this ${c.kind}">
+          <input name="name" list="names-${c.kind}" placeholder="${c.kind === "icon" ? "headshot or wallbang" : c.kind === "weapon" ? "Name this weapon or ability" : `Name this ${c.kind}`}" required maxlength="40" class="grow" aria-label="Name for this ${c.kind}">
           <button class="primary">Save</button>
         </form>
       </div>`))}</div>
-    ${raw(Object.entries(names).map(([k, ns]) => `<datalist id="names-${k}">${ns.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>`).join(""))}
+    ${raw(Object.entries({ ...names, weapon: [...names.weapon, ...(names.ability || [])] }).map(([k, ns]) =>
+      `<datalist id="names-${k}">${ns.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>`).join(""))}
     <div id="yours" style="margin-top:28px"></div>`;
 
   const drawApply = () => {
@@ -510,7 +511,7 @@ const FIELD = {
   min_kills: (s) => html`<label class="field">Kills per play (at least)<select name="min_kills">${raw([1, 2, 3, 4, 5].map((k) =>
     `<option ${s.pick.min_kills === k ? "selected" : ""}>${k}</option>`).join(""))}</select></label>`,
   min_badge: (s) => html`<label class="field">Rounds with<select name="min_badge"><option value="4" ${raw(s.pick.min_badge === 4 ? "selected" : "")}>4K or ace</option><option value="5" ${raw(s.pick.min_badge === 5 ? "selected" : "")}>aces only</option><option value="3" ${raw(s.pick.min_badge === 3 ? "selected" : "")}>3K or more</option></select></label>`,
-  weapon: (s, f) => html`<label class="field">Weapon<select name="weapon">${raw(Object.entries(f.weapons).map(([w, n]) =>
+  weapon: (s, f) => html`<label class="field">Weapon or ability<select name="weapon">${raw(Object.entries(f.weapons).map(([w, n]) =>
     `<option value="${esc(w)}" ${s.pick.weapon === w ? "selected" : ""}>${esc(w)} (${n} kills)</option>`).join("") || "<option value=''>no weapons named yet</option>")}</select></label>`,
   agent: (s, f) => html`<label class="field">Agent<select name="agent">${raw(Object.entries(f.agents).map(([a, n]) =>
     `<option value="${esc(a)}" ${s.pick.agent === a ? "selected" : ""}>${esc(a)} (${n} plays)</option>`).join("") || "<option value=''>no agents named yet</option>")}</select></label>`,

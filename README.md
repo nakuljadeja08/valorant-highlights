@@ -133,6 +133,7 @@ every option:
 - **Slow-mo finishers**: each play's last kill at half speed (on by default; `slowmo = false` turns it off).
 - **Aces & 4Ks**: `pick = { min_badge = 4 }`.
 - **One weapon / one agent**: `pick = { weapon = "Sheriff" }`, `pick = { agent = "Jett" }`.
+  An ability works as a weapon: `pick = { weapon = "Hunter's Fury" }`.
 - **Session recap**: `order = "date"`, optionally `from` / `to` a date.
 - **Shorts**: `aspect = "9:16"` gives one vertical video per play, with the kill feed enlarged.
 
@@ -178,7 +179,10 @@ api.render(doc, "C:/path/to/clips", "out")
    `flashbacks/assets/labels/<kind>/<Name>__<n>.png`. Every agent (30) and
    weapon (21) has an example made from the game's own kill-feed art
    (`<Name>__art.png`, made by `tools/make_label_examples.py`), next to crops
-   from real footage. Anything unmatched is grouped into clusters in
+   from real footage. Ability kills show the ability's icon where the gun would
+   be. When no weapon matches, it's compared with your agent's abilities (120
+   shipped, e.g. Hunter's Fury, Showstopper), and an ability kill counts as
+   that "weapon" in filters and titles. Anything unmatched is grouped into clusters in
    `out/labels/new/<kind>/`. Name them on the app's **Names** tab, or by
    copying one to `~/.flashbacks/labels/<kind>/<Name>__1.png` and running step 2
    again.

@@ -34,9 +34,16 @@ def test_examples_of_different_names_dont_collide():
     by_kind = defaultdict(list)
     for kind, name, vec in examples():
         by_kind[kind].append((name, vec))
+    owner = labels.ability_owners()
     for kind, items in by_kind.items():
         for i, (a, va) in enumerate(items):
             for b, vb in items[i + 1:]:
+                # an ability kill is only matched against your own agent's
+                # abilities, so two agents' look-alike icons (Jett's Cloudburst,
+                # Omen's Dark Cover: 0.93) can't be confused. Within one agent
+                # the closest pair is 0.59.
+                if kind == "ability" and owner.get(a) != owner.get(b):
+                    continue
                 if a != b:
                     assert float(va @ vb) < COLLIDE, f"{kind}: {a} looks like {b}"
 
@@ -46,6 +53,26 @@ def test_every_agent_and_weapon_has_an_example():
              for k in ("agent", "weapon")}
     assert len(names["agent"]) >= 30 and {"Jett", "Neon", "Waylay", "KAYO"} <= names["agent"]
     assert len(names["weapon"]) >= 21 and {"Operator", "Outlaw", "Odin", "Melee"} <= names["weapon"]
+
+
+def test_every_ability_has_an_example_and_an_agent():
+    owner = labels.ability_owners()
+    names = {p.stem.split("__")[0] for p in (labels.LABELS / "ability").glob("*.png")}
+    assert len(names) >= 100 and names == set(owner)
+    assert owner["Hunter's Fury"] == "Sova" and owner["Showstopper"] == "Raze"
+    agents = {p.stem.split("__")[0] for p in (labels.LABELS / "agent").glob("*.png")}
+    assert set(owner.values()) <= agents
+
+
+def test_an_ability_is_only_named_from_your_own_agent():
+    """A crop that is Sova's ultimate is named for a Sova, and for nobody else
+    (nor when your agent is unknown)."""
+    p = next((labels.LABELS / "ability").glob("Hunter's Fury__*.png"))
+    crop = cv2.imdecode(np.fromfile(str(p), np.uint8), cv2.IMREAD_COLOR)
+    ex, owner = labels.load_examples()["ability"], labels.ability_owners()
+    assert labels.ability(crop, "Sova", ex, owner) == "Hunter's Fury"
+    assert labels.ability(crop, "Jett", ex, owner) != "Hunter's Fury"
+    assert labels.ability(crop, None, ex, owner) is None
 
 
 TEAL, RED, SCENERY, WHITE = (150, 170, 90), (60, 60, 230), (225, 228, 230), (255, 255, 255)
