@@ -75,8 +75,9 @@ with notes where things changed.
 - [x] Ability kills named from the ability icons. On your rows: Hunter's Fury
       ×3 and Shock Bolt ×1, unnamed weapons 12 → 8, nothing else changed
 - [ ] The victim's agent
-- [ ] Your agent's portrait crop lands on the "Me" tag or a name on some rows
-      (4 of the 7 unnamed agents)
+- [x] Your agent's portrait crop landed on the "Me" tag or your name on rows
+      whose chevron was faded. Now the window that looks more like an agent
+      wins: unnamed agents 7 → 1 (Reyna ×5, Cypher ×1), nothing else changed
 - [ ] New effects: freeze-frame, kill-feed zoom, kill counter, speed ramps
 
 ## 1. Where the project stands (analysis)

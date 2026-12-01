@@ -153,3 +153,26 @@ def test_check_name():
         except ValueError:
             continue
         raise AssertionError((kind, bad))
+
+
+def test_a_faded_chevron_still_finds_your_portrait():
+    """When the outline's far side (right of your portrait) matches the
+    chevron better than the faded chevron itself, the window must still land
+    on the portrait, not one portrait to the right on your name."""
+    yellow = (60, 220, 200)
+    row = _row()
+    row[:, 620:700] = RED
+    ys, xs = np.nonzero(labels.CHEVRON > 0)
+    def chevron(x0, every=1):
+        for y, x in zip(ys, xs):
+            if y % every == 0:
+                row[2 + y, x0 - labels.CHEVRON_X + x] = yellow
+    chevron(200, every=2)                          # the real one, faded
+    chevron(282)                                   # the portrait's far edge, crisp
+    p = next((labels.LABELS / "agent").glob("Jett__*.png"))
+    row[2:50, 200:260] = cv2.imread(str(p))
+    agents = labels.load_examples()["agent"]
+    assert labels.layout(row).x0 == 282            # by the chevron alone: wrong
+    lay = labels.layout(row, agents)
+    assert abs(lay.x0 - 200) <= 2
+    assert labels.nearest(labels.agent_vec(labels._portrait(row, lay.x0)), agents)[0] == "Jett"

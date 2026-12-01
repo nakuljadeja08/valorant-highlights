@@ -157,7 +157,28 @@ VICTIM_MIN_W = 60      # the victim's red part is at least this wide (a short na
 VICTIM_END = 0.75      # ...and reaches the right quarter of the row (rows are right-aligned)
 
 
-def layout(row) -> Layout:
+PORTRAIT_EDGE = (55, 100)   # how far right of the chevron the portrait's far edge can peak
+EDGE_MIN = 0.15             # a chevron peak worth checking (of the best's scale, 0..1)
+NUDGE = range(-12, 13, 2)   # px tried around that peak
+
+
+def _portrait(row, x0):
+    """The window labels.elements() cuts your agent's portrait from."""
+    if x0 < 0 or x0 + PORTRAIT_W > row.shape[1]:
+        return None
+    return row[2:50, x0:x0 + PORTRAIT_W]
+
+
+def layout(row, agents=None) -> Layout:
+    """Where your part of the row starts (x0) and the victim's part starts (xr).
+
+    With agents (named agent examples): the outline's far side, right of your
+    portrait, can match the chevron better than the chevron itself, when the
+    row's left end is faded over a bright background. Then the window lands
+    one portrait to the right, on your name. So a peak 55-100 px left of the
+    best one is checked too, and the one whose window looks more like an agent
+    wins. On 334 real rows this moved exactly the 6 rows whose window showed
+    your name or "Me" (now Reyna x5, Cypher x1 at 0.96-0.99) and no other."""
     hsv = cv2.cvtColor(row, cv2.COLOR_BGR2HSV)
     # The victim's part is the first wide red stretch reaching the right
     # quarter. A long victim name moves its left end past any fixed x; red
@@ -172,8 +193,22 @@ def layout(row) -> Layout:
     # yellow scenery at the right edge of the feed from winning.
     yellow = (cv2.inRange(hsv, EDGE_LO, EDGE_HI) > 0).astype(np.float32)
     score = cv2.matchTemplate(yellow[2:50, :max(xr, CHEVRON.shape[1])], CHEVRON, cv2.TM_CCORR)[0]
-    x0 = int(score.argmax()) + CHEVRON_X
-    return Layout(x0, xr, float(score.max() / (CHEVRON > 0).sum()))
+    score = score / (CHEVRON > 0).sum()
+    best = int(score.argmax())
+    x0, fit = best + CHEVRON_X, float(score[best])
+    lo, hi = max(0, best - PORTRAIT_EDGE[1]), best - PORTRAIT_EDGE[0]
+    if agents and hi > lo and score[lo:hi].max() >= EDGE_MIN:
+        left = lo + int(score[lo:hi].argmax())
+        def look(x):    # how much the window at x looks like an agent
+            w = _portrait(row, x)
+            return nearest(agent_vec(w), agents)[1] if w is not None else -1.0
+        # that faint peak can be a few px off: nudge it to where the window
+        # looks most like an agent (on real rows: +4 and +6 px turned two
+        # windows half on the outline from "KAYO" 0.8 into Reyna 0.96-0.99)
+        s_left, x_left = max((look(left + CHEVRON_X + d), left + CHEVRON_X + d) for d in NUDGE)
+        if s_left > look(x0):
+            x0, fit = x_left, float(score[left])
+    return Layout(x0, xr, fit)
 
 
 # --- badge ------------------------------------------------------------------
@@ -417,7 +452,7 @@ def elements(row, lay: Layout, icons_ex=None) -> dict:
            # as on screen, for ability icons, which are fainter than a gun
            "weapon_raw": crop(row, blobs[-1], 2) if blobs else None}
     if lay.x0 + PORTRAIT_W <= row.shape[1]:
-        out["agent"] = row[2:50, lay.x0:lay.x0 + PORTRAIT_W]
+        out["agent"] = _portrait(row, lay.x0)
     return out
 
 
@@ -506,7 +541,7 @@ def label_all(out: Path, sheets: bool) -> dict:
     by_label = defaultdict(list)                  # (kind, name) -> [(key, crop)]
     for p in rows:
         row = cv2.imread(str(p))
-        lay = layout(row)
+        lay = layout(row, examples["agent"])
         el = elements(row, lay, examples["icon"])
         b, _ = badge(row, lay.x0, templates)
         rec = {"badge": b, "weapon": None, "agent": None, "headshot": False, "wallbang": False,
