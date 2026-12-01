@@ -23,7 +23,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .media import TONEMAP, is_hdr, tool
+from .media import GAME_AREA, TONEMAP, is_hdr, tool
 
 FPS = 4
 W, H = 800, 510          # crop is rescaled to this so thresholds are resolution-free
@@ -70,11 +70,12 @@ def frames(clip: str, start: float = 0.0, duration: float | None = None):
 
     The HUD scales with screen height and the feed is anchored to the right
     edge, so the crop is sized from the height alone (W:H aspect). That keeps
-    text the same size in the crop on 16:9 and 16:10 clips alike.
+    text the same size in the crop on 16:9, 16:10 and 4:3 clips alike. Black
+    bars beside a 16:9 picture (an ultrawide recording) are cut off first.
     """
     tm = TONEMAP + "," if is_hdr(clip) else ""
     cw = f"ih*{CROP_W}"
-    vf = f"fps={FPS},crop={cw}:ih*{CROP_H}:iw-{cw}:0,{tm}scale={W}:{H}"
+    vf = f"fps={FPS},{GAME_AREA},crop={cw}:ih*{CROP_H}:iw-{cw}:0,{tm}scale={W}:{H}"
     seek = ["-ss", str(start)] if start else []
     dur = ["-t", str(duration)] if duration else []
     p = subprocess.Popen([tool("ffmpeg"), "-v", "error", *seek, "-i", clip, *dur,
