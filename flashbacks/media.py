@@ -14,6 +14,12 @@ from pathlib import Path
 # OBS defaults to .mkv; macOS tools write .mov.
 VIDEO_EXTS = (".mp4", ".mkv", ".mov")
 
+# VALORANT draws at most 16:9: on an ultrawide screen it adds black bars at the
+# sides, and a recording of the whole screen keeps them. This ffmpeg filter cuts
+# out the game's picture (the middle 16:9, kept even for yuv420p), so the kill
+# feed is at the right edge again. Narrower clips (16:10, 4:3) pass unchanged.
+GAME_AREA = ("crop='min(iw,trunc(ih*16/9/2)*2)':ih:'(iw-min(iw,trunc(ih*16/9/2)*2))/2':0")
+
 # HDR10 / HLG -> SDR BT.709. Without this, HDR clips look washed out and their
 # colours don't match thresholds tuned on SDR footage.
 TONEMAP = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"
@@ -111,8 +117,11 @@ def probe(clip: Path) -> dict:
 DATE_PATTERNS = [
     # NVIDIA ShadowPlay / Instant Replay: "Valorant 2025.05.10 - 03.38.00.03.DVR.mp4"
     r"(?P<y>\d{4})\.(?P<mo>\d\d)\.(?P<d>\d\d) - (?P<h>\d\d)\.(?P<mi>\d\d)\.(?P<s>\d\d)",
-    # OBS default: "2025-05-10 03-38-00.mkv"; Medal: "VALORANT_2025-05-10_03-38-00"
-    r"(?P<y>\d{4})-(?P<mo>\d\d)-(?P<d>\d\d)[ _T](?P<h>\d\d)[-.:](?P<mi>\d\d)[-.:](?P<s>\d\d)",
+    # OBS default: "2025-05-10 03-38-00.mkv"; Medal: "VALORANT_2025-05-10_03-38-00";
+    # a Mac screen recording: "Screen Recording 2025-05-10 at 03.38.00.mov"
+    r"(?P<y>\d{4})-(?P<mo>\d\d)-(?P<d>\d\d)(?:[ _T]| at )(?P<h>\d\d)[-.:](?P<mi>\d\d)[-.:](?P<s>\d\d)",
+    # the time without separators: "Screen Recording 2025-05-10 033800.mp4"
+    r"(?P<y>\d{4})-(?P<mo>\d\d)-(?P<d>\d\d)[ _](?P<h>[0-2]\d)(?P<mi>[0-5]\d)(?P<s>[0-5]\d)(?!\d)",
     # AMD ReLive / Adrenalin: "Replay_2025.05.10-03.38.mp4"
     r"(?P<y>\d{4})\.(?P<mo>\d\d)\.(?P<d>\d\d)-(?P<h>\d\d)\.(?P<mi>\d\d)",
     # Outplayed and others: "20250510_033800" or "20250510033800"

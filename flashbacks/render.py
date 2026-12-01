@@ -30,7 +30,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from .jobs import Event, Progress, check, report
-from .media import TONEMAP, capabilities, ffmpeg_font, ffmpeg_path, tool
+from .media import GAME_AREA, TONEMAP, capabilities, ffmpeg_font, ffmpeg_path, tool
 
 FPS = 60
 HEIGHTS = (720, 1080, 1440, 2160)
@@ -246,7 +246,7 @@ def footage(play: dict, slow: Slow) -> tuple[str, float]:
     tm = TONEMAPS[tonemap] + "," if play["hdr"] else ""
     wins = slow_windows(play, slow)
     if not wins:
-        return f"[0:v]{tm}fps={FPS}[vs];[0:a]aresample=48000:async=1[as]", play["end"] - play["start"]
+        return f"[0:v]{GAME_AREA},{tm}fps={FPS}[vs];[0:a]aresample=48000:async=1[as]", play["end"] - play["start"]
     speed = slow[1]
     # pieces at real speed and slowed, in turn: (from, to or None for the end, slowed)
     pieces, t = [], 0.0
@@ -257,7 +257,7 @@ def footage(play: dict, slow: Slow) -> tuple[str, float]:
         t = b
     pieces.append((t, None, False))
     n = len(pieces)
-    g = [f"[0:v]{tm}split={n}" + "".join(f"[v{i}]" for i in range(n)),
+    g = [f"[0:v]{GAME_AREA},{tm}split={n}" + "".join(f"[v{i}]" for i in range(n)),
          "[0:a]aresample=48000:async=1,asplit=" + f"{n}" + "".join(f"[b{i}]" for i in range(n))]
     for i, (a, b, slowed) in enumerate(pieces):
         rng = f"{a}:{b}" if b is not None else f"{a}"

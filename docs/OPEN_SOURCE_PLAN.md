@@ -40,9 +40,12 @@ with notes where things changed.
       no kill-feed rows are flagged
 - [x] Render progress from ffmpeg's `-progress`: whole percent of the video
       seconds to encode, across the plays encoding at once and the final join
-- [ ] Stretched 4:3 / 5:4, 21:9 and colorblind modes: no footage yet to
-      measure them
-- [ ] A public validation set and `docs/compatibility.md`
+- [x] `docs/compatibility.md`: resolutions, shapes, frame rate, compression,
+      HDR, encoders, clip names, from real clips and copies of them in other
+      shapes. Ultrawide (21:9, 32:9) now works: the black bars are cut off
+- [ ] Colorblind modes and 5:4: no footage yet to measure them
+- [ ] 720p and low-bitrate clips miss about half the kills
+- [ ] A public validation set
 
 **Phase 2: local homepage** (done, PRs #8 and #12)
 - [x] FastAPI app on 127.0.0.1, guarded by Host and JSON checks, with
@@ -277,7 +280,7 @@ Nothing in this plan needs a key. If you add a feature that does (for example, a
 | 1 | Library API, import, encoder detection, full labels, calibration | 3–5 days | Done (PRs #7, #9, #10) |
 | 2 | Local web app: import → analyze → review → create → render | 5–8 days | Done (PRs #8, #12) |
 | 3 | Packaging (pipx; optional Windows bundle) | 2–3 days | Done (PR #11); no Windows bundle |
-| 4 | Tests, CI, compatibility docs | 2 days | Tests and CI done; no compatibility doc yet |
+| 4 | Tests, CI, compatibility docs | 2 days | Done |
 | later | New effects, colorblind / stretched-resolution support | as footage arrives | Not started |
 
 Ship an early **v0.1** after Phases 0–1 plus the Import → Analyze → Create → Render pages, using only the presets that need no engine work. Add Review, Settings, and new effects in v0.2.
