@@ -58,21 +58,56 @@ def out_dir(p: dict) -> Path:
     return d
 
 
-def create(name: str, folder: str) -> dict:
+def create(name: str, folder: str, own: bool = False) -> dict:
+    """A project reading clips from FOLDER, or (own) from a clips/ folder of
+    its own, filled by dropping clips on the page."""
     name = (name or "").strip()
     if not name:
         raise ProjectError("give the project a name")
-    f = Path(folder or "").expanduser()
-    if not folder or not f.is_dir():
-        raise ProjectError(f"not a folder: {folder!r}")
-    if not media.list_clips(f):
-        raise ProjectError(f"no .mp4, .mkv or .mov clips in {f}")
+    if not own:
+        f = Path(folder or "").expanduser()
+        if not folder or not f.is_dir():
+            raise ProjectError(f"not a folder: {folder!r}")
+        if not media.list_clips(f):
+            raise ProjectError(f"no .mp4, .mkv or .mov clips in {f}")
     with _lock:
         base, pid, n = slug(name), slug(name), 2
         while (root() / pid).exists():
             pid, n = f"{base}-{n}", n + 1
+        if own:
+            f = root() / pid / "clips"
+            f.mkdir(parents=True)
         return save({"id": pid, "name": name, "folder": str(f.resolve()), "created": time.time(),
-                     "excluded": [], "vetoes": [], "montages": []})
+                     "excluded": [], "vetoes": [], "montages": [], "own_folder": own})
+
+
+def add_clip(p: dict, name: str, chunks) -> str:
+    """Copy one uploaded clip into the project's clip folder; returns its file
+    name (a number is added if the name is taken). While it copies it's
+    <name>.part.<ext>, which list_clips() skips, so a half-copied clip is never
+    analyzed."""
+    base = Path(str(name).replace("\\", "/")).name.strip()
+    stem, ext = Path(base).stem, Path(base).suffix.lower()
+    if ext not in media.VIDEO_EXTS or not stem or stem.startswith("."):
+        raise ProjectError(f"not a clip Flashbacks reads (.mp4, .mkv, .mov): {base!r}")
+    folder = Path(p["folder"])
+    if not folder.is_dir():
+        raise ProjectError(f"the clip folder is gone: {folder}")
+    with _lock:
+        dest, n = folder / f"{stem}{ext}", 2
+        while dest.exists():
+            dest, n = folder / f"{stem} ({n}){ext}", n + 1
+        part = dest.with_name(f"{dest.stem}.part{ext}")
+        part.touch(exist_ok=False)
+    try:
+        with open(part, "wb") as f:
+            for chunk in chunks:
+                f.write(chunk)
+        part.replace(dest)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
+    return dest.name
 
 
 def list_all() -> list[dict]:

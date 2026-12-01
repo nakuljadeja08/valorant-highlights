@@ -27,7 +27,8 @@ class Job:
         self.result = None
         self.error = None
         self.created = time.time()
-        self.finished = None
+        self.started = self.finished = None
+        self._step = (0.0, 0, 0)       # when the current step began, its done count then, its total
         self.cancel = threading.Event()
         self.version = 0
         self.changed = threading.Condition()
@@ -35,6 +36,9 @@ class Job:
     def progress(self, done: int, total: int, msg: str = ""):
         with self.changed:
             if total:
+                # a new step (another total, or the count going back) restarts the clock
+                if total != self._step[2] or done < self.done:
+                    self._step = (time.time(), done, total)
                 self.done, self.total = done, total
             if msg:
                 self.message = msg
@@ -56,11 +60,20 @@ class Job:
                 self.changed.wait(timeout)
             return self.version
 
+    def eta(self) -> float | None:
+        """Seconds left in the current step, from its pace so far (None until
+        one item of it is done)."""
+        t0, done0, total = self._step
+        if self.state != "running" or not total or self.done <= done0:
+            return None
+        return (time.time() - t0) / (self.done - done0) * (total - self.done)
+
     def view(self) -> dict:
         return {"id": self.id, "kind": self.kind, "project": self.project, "title": self.title,
                 "state": self.state, "done": self.done, "total": self.total,
                 "message": self.message, "log": self.log[-30:], "result": self.result,
-                "error": self.error, "created": self.created, "finished": self.finished}
+                "error": self.error, "created": self.created, "finished": self.finished,
+                "eta": self.eta()}
 
 
 class Runner:
@@ -102,7 +115,7 @@ class Runner:
             job = self.q.get()
             if job.state != "queued":       # cancelled while waiting
                 continue
-            job.state = "running"
+            job.state, job.started = "running", time.time()
             job.progress(0, 0, "starting")
             try:
                 result = job.fn(job.progress, job.cancel)

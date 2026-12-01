@@ -54,6 +54,9 @@ const fmtDur = (s) => {
   s = Math.round(s);
   return s >= 60 ? `${Math.floor(s / 60)}m${String(s % 60).padStart(2, "0")}s` : `${s}s`;
 };
+// "· about 4 min left", rounded so it doesn't flicker
+const fmtEta = (s) => s == null ? "" : s < 50 ? " · under a minute left"
+  : ` · about ${s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`} left`;
 const fmtSize = (b) => (b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : (b / 1e6).toFixed(0) + " MB");
 const fmtDate = (d) => (d ? d.slice(0, 10).replaceAll(".", "-") + " " + d.slice(11, 16).replace(".", ":") : "");
 const BADGES = { 3: "III", 4: "IV", 5: "V" };
@@ -97,7 +100,7 @@ function showJob(j) {
     <div class="row spread">
       <b>${j.title}</b>
       <span class="row">
-        <span class="muted small">${j.state === "queued" ? "waiting for another job" : running ? (j.total ? `${j.done} / ${j.total}` : "") : j.state}</span>
+        <span class="muted small">${j.state === "queued" ? "waiting for another job" : running ? (j.total ? `${j.done} / ${j.total}${fmtEta(j.eta)}` : "") : j.state}</span>
         ${raw(running ? `<button data-cancel="${esc(j.id)}">Cancel</button>` : "")}
       </span>
     </div>
@@ -161,6 +164,7 @@ async function homeView() {
           <button type="button" id="pick">Choose folder…</button></span></label>
         <p class="small muted">Clips are read where they are, never copied. Works with NVIDIA, AMD, OBS, Medal and Outplayed recordings (.mp4, .mkv, .mov).</p>
         <button class="primary" type="submit">Create project</button>
+        <div class="drop" id="drop-new">Or drop a few clips here: they're copied into a new project of their own.</div>
       </form>
       <div class="card stack">
         <h2>This computer</h2>
@@ -204,6 +208,14 @@ async function homeView() {
     b.disabled = false;
     b.textContent = "Choose folder…";
   };
+  onDrop($("#drop-new"), async (files) => {
+    const name = $("#new").name.value.trim() || `Dropped clips ${new Date().toISOString().slice(0, 10)}`;
+    try {
+      const p = await post("/api/projects", { name, own: true });
+      await uploadClips(p.id, files);
+      location.hash = `#/p/${p.id}/clips`;
+    } catch (e) { fail(e); }
+  });
   $("#new").onsubmit = async (ev) => {
     ev.preventDefault();
     const f = ev.target;
@@ -242,6 +254,45 @@ async function projectView(id, tab) {
   await ({ clips: clipsTab, analyze: analyzeTab, plays: playsTab, names: namesTab, create: createTab, renders: rendersTab }[tab] || clipsTab)(p, el);
 }
 
+// --- dropping clips onto the page ---------------------------------------------------
+
+const CLIP_EXT = /\.(mp4|mkv|mov)$/i;
+
+// Call fn(files) when video files are dropped on el (others are ignored, with a note).
+function onDrop(el, fn) {
+  const over = (on) => (ev) => { ev.preventDefault(); el.classList.toggle("over", on); };
+  el.addEventListener("dragover", over(true));
+  el.addEventListener("dragleave", over(false));
+  el.addEventListener("drop", (ev) => {
+    over(false)(ev);
+    const all = [...ev.dataTransfer.files];
+    const clips = all.filter((f) => CLIP_EXT.test(f.name));
+    if (all.length > clips.length) toast(`Skipped ${all.length - clips.length} file(s) that aren't .mp4, .mkv or .mov`, true);
+    if (clips.length) fn(clips);
+  });
+}
+
+// Copy files into a project's clip folder, one at a time, showing progress.
+async function uploadClips(pid, files) {
+  const bar = $("#jobbar");
+  let sent = 0;
+  const total = files.reduce((s, f) => s + f.size, 0);
+  try {
+    for (const [i, f] of files.entries()) {
+      bar.hidden = false;
+      bar.innerHTML = html`<div class="row spread"><b>Copying clips</b><span class="muted small">${i + 1} / ${files.length}</span></div>
+        <div class="progress" style="margin:8px 0 6px"><i style="width:${Math.round((100 * sent) / total)}%"></i></div><div class="msg">${f.name} (${fmtSize(f.size)})</div>`;
+      const r = await fetch(`/api/projects/${enc(pid)}/upload?name=${enc(f.name)}`,
+        { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `${f.name}: ${r.status}`);
+      sent += f.size;
+    }
+    toast(`Copied ${files.length} ${files.length === 1 ? "clip" : "clips"}`);
+  } finally {
+    bar.hidden = true;
+  }
+}
+
 // Clips: what's in the folder; untick clips to leave them out.
 async function clipsTab(p, el) {
   el.innerHTML = `<div class="empty">Reading clip details…</div>`;
@@ -278,6 +329,15 @@ async function clipsTab(p, el) {
   }));
   $("#all", el).onclick = () => save([]);
   $("#none", el).onclick = () => save(clips.map((c) => c.name));
+  // drop clips anywhere on the tab: they're copied into this project's folder
+  el.insertAdjacentHTML("beforeend", html`<div class="drop" id="drop-add" style="margin-top:14px">Drop clips here to add them: they're copied into ${p.own_folder ? "this project" : p.folder}.</div>`);
+  onDrop(el, async (files) => {
+    if (!p.own_folder && !confirm(`Copy ${files.length} ${files.length === 1 ? "clip" : "clips"} into ${p.folder}?`)) return;
+    try {
+      await uploadClips(p.id, files);
+      route();
+    } catch (e) { fail(e); }
+  });
 }
 
 // Analyze: a quick check of the first 3 clips, then everything.
@@ -357,7 +417,18 @@ function previewPlay(p, x) {
   $("#modal-body").innerHTML = html`
     <div class="row spread" style="margin-bottom:10px"><b>${x.kills.length}K · ${x.clip}</b><button id="close">Close</button></div>
     <video controls autoplay src="/api/projects/${enc(p.id)}/clip/${enc(x.clip)}#t=${x.start},${x.end}"></video>
-    <p class="small muted" style="margin-top:8px">${fmtDur(x.start)} to ${fmtDur(x.end)} of the clip. HDR clips may look washed out here; the montage tone-maps them.</p>`;
+    <p class="small muted" style="margin-top:8px">${fmtDur(x.start)} to ${fmtDur(x.end)} of the clip. HDR clips may look washed out here; the montage tone-maps them.</p>
+    ${raw((x.details || []).length ? html`<div class="kills">${raw(x.details.map((d, i) => html`
+      <div class="row spread small"><span><b>Kill ${i + 1}</b> at ${fmtDur(d.t)}: ${[d.weapon, d.victim ? `on ${d.victim}` : "", d.headshot ? "headshot" : ""].filter(Boolean).join(" · ") || "unnamed"}</span>
+        <span class="row"><button class="small" data-seek="${d.t}">Watch</button><button class="small danger" data-notmine="${d.key}" title="This kill-feed row isn't yours: leave the kill out of every play">Not my kill</button></span></div>`))}</div>` : "")}`;
+  $$("[data-seek]", m).forEach((b) => (b.onclick = () => { const v = $("video", m); v.currentTime = Math.max(0, +b.dataset.seek - 2); v.play(); }));
+  $$("[data-notmine]", m).forEach((b) => (b.onclick = async () => {
+    try {
+      const job = await post(`/api/projects/${p.id}/not-mine`, { keys: [b.dataset.notmine], mine: false });
+      m.close();
+      followJob(job, (j) => { if (j.state === "done") { toast("Left that kill out. Put it back from the Plays tab."); route(); } });
+    } catch (e) { fail(e); }
+  }));
   $("#close").onclick = () => m.close();
   m.onclose = () => { const v = $("video", m); if (v) { v.pause(); v.removeAttribute("src"); v.load(); } };
   m.showModal();
@@ -397,7 +468,8 @@ async function playsTab(p, el) {
   const sizes = [1, 2, 3, 4, 5].map((k) => [k, plays.filter((x) => x.kills.length === k).length]);
   el.innerHTML = html`
     <div class="row spread" style="margin-bottom:14px">
-      <p class="muted" style="margin:0">${plays.length} plays · ${sizes.filter(([, n]) => n).map(([k, n]) => `${n}× ${k}K`).join(" · ")}</p>
+      <p class="muted" style="margin:0">${plays.length} plays · ${sizes.filter(([, n]) => n).map(([k, n]) => `${n}× ${k}K`).join(" · ")}
+        ${raw((p.not_mine || []).length ? html` · ${p.not_mine.length} ${p.not_mine.length === 1 ? "kill" : "kills"} marked not yours <button class="small" id="putback">Put back</button>` : "")}</p>
       <span class="row">
         <label class="field" style="flex-direction:row;align-items:center">Kills<select id="min">${raw([1, 2, 3, 4, 5].map((k) => `<option value="${k}">${k}+</option>`).join(""))}</select></label>
         <label class="field" style="flex-direction:row;align-items:center">Sort<select id="sort"><option value="score">best first</option><option value="date">as played</option></select></label>
@@ -405,6 +477,13 @@ async function playsTab(p, el) {
       </span>
     </div>
     <div class="plays" id="grid"></div>`;
+  const pb = $("#putback", el);
+  if (pb) pb.onclick = async () => {
+    try {
+      const job = await post(`/api/projects/${p.id}/not-mine`, { keys: p.not_mine, mine: true });
+      followJob(job, (j) => { if (j.state === "done") { toast("Put those kills back"); route(); } });
+    } catch (e) { fail(e); }
+  };
   $("#sort", el).onchange = (e) => { sort = e.target.value; draw(); };
   $("#min", el).onchange = (e) => { min = +e.target.value; draw(); };
   draw();

@@ -52,9 +52,11 @@ with notes where things changed.
       only, One weapon, Kills on one agent, One agent, Session recap, Shorts pack
 - [x] A play opens in the browser (range requests), and plays can be left out
 - [x] Names tab: name what Flashbacks couldn't, with a click (PR #12)
-- [ ] Drag and drop a few files into a project (only folders for now)
-- [ ] Flag "not my kill" on a play
-- [ ] An estimated time left on running jobs
+- [x] Drag and drop clips: into a project's folder (it asks first), or into
+      a new project with a folder of its own
+- [x] Flag "not my kill" on any kill of a play (`out/not_mine.txt`), and put
+      it back
+- [x] An estimated time left on running jobs, from the current step's pace
 - [ ] More options: transition, slow-mo on every kill or at ¼ speed
 
 **Phase 3: packaging** (done, PR #11)
