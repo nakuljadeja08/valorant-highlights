@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .. import api, labels as _labels, media, select as _select
+from .. import plays as _plays
 from ..plays import thumbnail
 from . import projects as P
 from .presets import PRESETS
@@ -132,6 +133,10 @@ def summary(play: dict, vetoed: set[str]) -> dict:
             "weapons": sorted({l["weapon"] for l in labs if l.get("weapon")}),
             "agent": (Counter(l["agent"] for l in labs if l.get("agent")).most_common(1) or [[None]])[0][0],
             "victims": [l["victim"] for l in labs if l.get("victim")],
+            # each kill, for the preview: when, with what, on whom; key flags it "not mine"
+            "details": [{"t": t, "key": _plays.kill_key(Path(play["clip"]).stem, t),
+                         **{k: (l or {}).get(k) for k in ("weapon", "victim", "headshot")}}
+                        for t, l in zip(play["kills"], play.get("labels") or [None] * len(play["kills"]))],
             "headshots": sum(bool(l.get("headshot")) for l in labs),
             "vetoed": play["id"] in vetoed}
 
@@ -162,8 +167,12 @@ def create_app() -> FastAPI:
     async def guard(request: Request, call_next):
         if hostname(request.headers.get("host", "")) not in LOCAL_HOSTS:
             return JSONResponse({"error": "Flashbacks only answers on localhost"}, 403)
+        ct = request.headers.get("content-type", "")
+        # a clip upload is raw bytes: like JSON, a cross-site page can't send
+        # application/octet-stream without a preflight this server never allows
+        upload = request.url.path.endswith("/upload") and ct.startswith("application/octet-stream")
         if request.method in ("POST", "PUT", "PATCH", "DELETE") and \
-                not request.headers.get("content-type", "").startswith("application/json"):
+                not ct.startswith("application/json") and not upload:
             return JSONResponse({"error": "send JSON"}, 415)
         return await call_next(request)
 
@@ -221,7 +230,7 @@ def create_app() -> FastAPI:
     @app.post("/api/projects")
     async def new_project(request: Request):
         b = await request.json()
-        return P.create(b.get("name", ""), b.get("folder", ""))
+        return P.create(b.get("name", ""), b.get("folder", ""), own=bool(b.get("own")))
 
     @app.get("/api/projects/{pid}")
     def get_project(pid: str):
@@ -230,6 +239,7 @@ def create_app() -> FastAPI:
         return {**p, "plays": len(plays), "kills": sum(len(x["kills"]) for x in plays),
                 "analyzed": len(P.analyzed(p)), "has_labels": (out / "labels.json").exists(),
                 "unnamed": len(load_unnamed(out)),
+                "not_mine": sorted(_plays.read_not_mine(out)),
                 "jobs": [j.view() for j in runner.recent(pid, 5)]}
 
     @app.patch("/api/projects/{pid}")
@@ -247,6 +257,34 @@ def create_app() -> FastAPI:
     def get_clips(pid: str, refresh: bool = False):
         p, _ = project(pid)
         return P.clips(p, refresh)
+
+    @app.post("/api/projects/{pid}/upload")
+    async def upload(pid: str, name: str, request: Request):
+        """One dropped clip, as the raw request body, copied into the project's
+        clip folder. ?name= is its file name."""
+        p, _ = project(pid)
+        dest_name = await _store(p, name, request)     # streamed to disk, chunk by chunk
+        return {"name": dest_name}
+
+    async def _store(p: dict, name: str, request: Request) -> str:
+        import asyncio
+        import queue
+        q: queue.Queue = queue.Queue(maxsize=8)
+        done = object()
+
+        def feed():
+            while (c := q.get()) is not done:
+                yield c
+
+        loop = asyncio.get_running_loop()
+        writer = loop.run_in_executor(None, P.add_clip, p, name, feed())
+        try:
+            async for chunk in request.stream():
+                if chunk:
+                    await loop.run_in_executor(None, q.put, chunk)
+        finally:
+            await loop.run_in_executor(None, q.put, done)
+        return await writer
 
     @app.get("/api/projects/{pid}/clip/{name}")
     def get_clip(pid: str, name: str):
@@ -329,6 +367,25 @@ def create_app() -> FastAPI:
         plays = [x for x in plays if x["clip"] not in excluded]
         vetoed = set(p.get("vetoes", []))
         return {"plays": [summary(x, vetoed) for x in plays], "facets": facets(plays)}
+
+    @app.post("/api/projects/{pid}/not-mine")
+    async def not_mine(pid: str, request: Request):
+        """Mark kills as not yours (a row wrongly counted as yours), or put
+        them back; then rebuild the plays without them. Body: {"keys": [...],
+        "mine": false} to mark, true to put back."""
+        _, out = project(pid)
+        b = await request.json()
+        keys = b.get("keys")
+        if not isinstance(keys, list) or not all(isinstance(k, str) and "@" in k for k in keys):
+            raise P.ProjectError("keys must be a list of kill ids")
+        marked = _plays.read_not_mine(out)
+        marked = marked - set(keys) if b.get("mine") else marked | set(keys)
+        _plays.write_not_mine(out, marked)
+
+        def fn(progress, cancel):
+            plays = api.plays(out)
+            return {"plays": len(plays), "not_mine": len(marked)}
+        return start("plays", pid, "Rebuilding plays", fn)
 
     # naming what Flashbacks couldn't
     @app.get("/api/projects/{pid}/unnamed")

@@ -2,7 +2,9 @@
 
 Reads OUT/kills.jsonl (from flashbacks.batch) and the saved kill-feed rows in
 OUT/rows/, writes OUT/plays.json (best first) and, with --clips, a storyboard
-of the top plays to OUT/storyboard.jpg.
+of the top plays to OUT/storyboard.jpg. Kills listed in OUT/not_mine.txt (one
+row key, "<clip stem>@<seconds>", per line) are left out: rows wrongly counted
+as yours. Each one's row is OUT/rows/<key>.png, if you want to report it.
 
 usage: flashbacks plays [--out out] [--clips FOLDER] [--top 20]
 """
@@ -128,10 +130,33 @@ def score(kills: list[float], labels: list[dict] | None = None) -> dict:
     return {"score": round(sum(parts.values()), 3), "parts": parts}
 
 
-def plays_for(clip: dict, rows: Path, labels: dict | None = None) -> tuple[list[dict], list[float]]:
+NOT_MINE = "not_mine.txt"
+
+
+def kill_key(stem: str, t: float) -> str:
+    """A kill's id: its saved row's name, as labels.json uses it."""
+    return f"{stem}@{t:06.2f}"
+
+
+def read_not_mine(out: Path) -> set[str]:
+    f = Path(out) / NOT_MINE
+    if not f.exists():
+        return set()
+    return {l.strip() for l in f.read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")}
+
+
+def write_not_mine(out: Path, keys: set[str]):
+    (Path(out) / NOT_MINE).write_text(
+        "# kills marked \"not my kill\": left out of plays. Their rows are rows/<key>.png\n"
+        + "".join(f"{k}\n" for k in sorted(keys)), encoding="utf-8")
+
+
+def plays_for(clip: dict, rows: Path, labels: dict | None = None,
+              not_mine: set[str] = frozenset()) -> tuple[list[dict], list[float]]:
     stem = Path(clip["clip"]).stem
     labels = labels or {}
-    kills, dropped = dedupe(stem, clip["kills"], rows, labels)
+    kills, dropped = dedupe(stem, [t for t in clip["kills"] if kill_key(stem, t) not in not_mine],
+                            rows, labels)
     dropped += [t for t in kills if t < FIRST_KILL_S]
     kills = [t for t in kills if t >= FIRST_KILL_S]
     out = []
@@ -140,7 +165,7 @@ def plays_for(clip: dict, rows: Path, labels: dict | None = None) -> tuple[list[
         end = min(clip["duration"], ks[-1] + TAIL_S)
         # deaths are found ~1 time in 3: only ever used to cut a play short
         end = min([end] + [d for d in clip["deaths"] if ks[-1] < d < end])
-        lab = [labels.get(f"{stem}@{t:06.2f}") for t in ks]
+        lab = [labels.get(kill_key(stem, t)) for t in ks]
         out.append({
             "id": f"{stem}#{ks[0]:.2f}", "clip": clip["clip"],
             "start": round(start, 2), "end": round(end, 2), "kills": ks,
@@ -157,9 +182,9 @@ def build(out: Path) -> tuple[list[dict], dict]:
              if l.strip()]
     lp = out / "labels.json"     # from flashbacks.labels (M2), optional
     labels = json.loads(lp.read_text(encoding="utf-8")) if lp.exists() else {}
-    plays, dropped = [], {}
+    plays, dropped, not_mine = [], {}, read_not_mine(out)
     for c in clips:
-        p, d = plays_for(c, out / "rows", labels)
+        p, d = plays_for(c, out / "rows", labels, not_mine)
         plays += p
         if d:
             dropped[c["clip"]] = d

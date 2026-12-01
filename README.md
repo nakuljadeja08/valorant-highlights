@@ -80,11 +80,16 @@ computer). Then:
 
 1. **New project**: name it and choose the folder your recorder saves clips to
    (NVIDIA Instant Replay, AMD ReLive, OBS, Medal, Outplayed and others: `.mp4`,
-   `.mkv` or `.mov`). Clips are read where they are, never copied.
+   `.mkv` or `.mov`). Clips are read where they are, never copied. Or drop a
+   few clips on the page: they're copied into a new project of their own.
 2. **Clips**: untick any clips to leave out.
 3. **Analyze**: run the quick check on your first 3 clips and look at the rows
-   counted as yours, then analyze everything. You can stop and carry on later.
-4. **Plays**: watch any play, and leave out the ones you don't want.
+   counted as yours, then analyze everything. You can stop and carry on later,
+   and the bar shows about how long is left.
+4. **Plays**: watch any play, and leave out the ones you don't want. A play
+   lists its kills: if one isn't yours (another player's row counted as
+   yours), press **Not my kill**. It's left out of every play, and listed in
+   `out/not_mine.txt` with its row in `out/rows/`, if you'd like to report it.
 5. **Names**: if Flashbacks couldn't name a weapon, agent or icon, it shows
    them in groups, each with the kill-feed rows it came from. Type a name once
    for each group, then press Apply. The names are saved on your computer and

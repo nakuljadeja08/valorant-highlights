@@ -145,3 +145,12 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
   border-radius: var(--radius); padding: 8px 10px; }
 .your img { height: 36px; image-rendering: pixelated; background: #000; border-radius: 4px; }
 .your span { flex: 1; }
+
+/* play preview: the kills in it */
+.kills { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.kills > .row { padding: 4px 0; }
+
+/* drop zones for clips */
+.drop { border: 1px dashed var(--line); border-radius: var(--radius); padding: 14px; text-align: center;
+  color: var(--muted); font-size: 13px; }
+.drop.over, .over > .drop { border-color: var(--accent); color: var(--text); background: var(--panel-2); }
