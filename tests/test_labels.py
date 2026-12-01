@@ -176,3 +176,17 @@ def test_a_faded_chevron_still_finds_your_portrait():
     lay = labels.layout(row, agents)
     assert abs(lay.x0 - 200) <= 2
     assert labels.nearest(labels.agent_vec(labels._portrait(row, lay.x0)), agents)[0] == "Jett"
+
+
+def test_the_victims_agent_is_read_at_the_rows_right_end():
+    """The victim's portrait sits flush right, facing left; a near-tie between
+    two agents names nobody."""
+    ex = labels.load_examples()["victim"]
+    p = next((labels.LABELS / "victim").glob("Jett__*.png"))
+    row = _row()
+    row[:, 620:] = RED
+    row[2:50, 800 - 88:800 - 88 + 60] = cv2.imread(str(p))
+    name, window, _ = labels.victim(row, ex)
+    assert name == "Jett" and window.shape[:2] == (48, 60)
+    twins = [("Jett", labels.agent_vec(window)), ("Not Jett", labels.agent_vec(window))]
+    assert labels.victim(row, twins)[0] is None        # 0.00 apart: too close to call

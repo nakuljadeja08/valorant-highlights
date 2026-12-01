@@ -131,13 +131,15 @@ def summary(play: dict, vetoed: set[str]) -> dict:
             "badge": max((l["badge"] for l in labs), default=0),
             "weapons": sorted({l["weapon"] for l in labs if l.get("weapon")}),
             "agent": (Counter(l["agent"] for l in labs if l.get("agent")).most_common(1) or [[None]])[0][0],
+            "victims": [l["victim"] for l in labs if l.get("victim")],
             "headshots": sum(bool(l.get("headshot")) for l in labs),
             "vetoed": play["id"] in vetoed}
 
 
 def facets(plays: list[dict]) -> dict:
-    w, a = Counter(), Counter()
+    w, a, v = Counter(), Counter(), Counter()
     for p in plays:
+        v.update({l["victim"] for l in p.get("labels", []) or [] if l and l.get("victim")})
         for l in p.get("labels", []) or []:
             if l and l.get("weapon"):
                 w[l["weapon"]] += 1
@@ -145,6 +147,7 @@ def facets(plays: list[dict]) -> dict:
         a.update(agents)
     dates = sorted(p["date"][:10] for p in plays if p.get("date"))
     return {"weapons": dict(w.most_common()), "agents": dict(a.most_common()),
+            "victims": dict(v.most_common()),
             "first_date": dates[0] if dates else None, "last_date": dates[-1] if dates else None}
 
 
