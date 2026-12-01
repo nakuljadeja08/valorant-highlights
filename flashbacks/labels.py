@@ -46,7 +46,7 @@ def label_dirs() -> list[Path]:
     return [LABELS, home() / "labels"]
 
 
-KINDS = ("weapon", "agent", "icon", "ability")
+KINDS = ("weapon", "agent", "icon", "ability", "victim")
 ICON_NAMES = ("headshot", "wallbang")   # the only icons elements() sets aside
 ABILITY_OWNERS = "agents.json"          # in labels/ability/: {ability: agent}
 
@@ -396,7 +396,8 @@ def ability_vec(img):
     return _unit(cv2.resize(g, (ABILITY_SIZE, ABILITY_SIZE), interpolation=cv2.INTER_AREA))
 
 
-VEC = {"weapon": weapon_vec, "icon": icon_vec, "agent": agent_vec, "ability": ability_vec}
+VEC = {"weapon": weapon_vec, "icon": icon_vec, "agent": agent_vec, "ability": ability_vec,
+       "victim": agent_vec}
 
 
 ROW_TEAL = (150, 170, 90)      # BGR: the row's colour behind the weapon
@@ -458,7 +459,7 @@ def elements(row, lay: Layout, icons_ex=None) -> dict:
 
 # --- naming by example -------------------------------------------------------
 
-MATCH = {"weapon": 0.80, "icon": 0.80, "agent": 0.75, "ability": 0.60}
+MATCH = {"weapon": 0.80, "icon": 0.80, "agent": 0.75, "ability": 0.60, "victim": 0.75}
 
 
 def load_examples() -> dict:
@@ -527,6 +528,31 @@ def ability(crop_raw, agent: str | None, examples: list, owners: dict[str, str])
     return name if s >= MATCH["ability"] else None
 
 
+VICTIM_FROM_RIGHT = range(94, 79, -2)   # the window's left edge, in px from the row's right end
+VICTIM_MARGIN = 0.05                     # the best agent must beat the next by this much
+
+
+def victim(row, examples: list) -> tuple[str | None, np.ndarray, np.ndarray]:
+    """The victim's agent, from the portrait at the row's right end ->
+    (name or None, the window, its vector).
+
+    The portrait faces left, flush right: on 334 real rows its window started
+    at x 712-714 of 800 on every row, and matched a mirrored-art example at a
+    median 0.93. A name also needs to beat the runner-up by VICTIM_MARGIN: the
+    only close calls were two tinted portraits, Astra over Veto by 0.02-0.04."""
+    W = row.shape[1]
+    best = (-1.0, None, None, None)
+    for dx in VICTIM_FROM_RIGHT:
+        w = row[2:50, W - dx:W - dx + PORTRAIT_W]
+        v = agent_vec(w)
+        sc = sorted(((float(v @ e), n) for n, e in examples), reverse=True)
+        if sc and sc[0][0] > best[0]:
+            second = next((s for s, n in sc[1:] if n != sc[0][1]), -1.0)
+            best = (sc[0][0], sc[0][1] if sc[0][0] - second >= VICTIM_MARGIN else None, w, v)
+    s, name, w, v = best
+    return (name if s >= MATCH["victim"] else None), w, v
+
+
 # --- main --------------------------------------------------------------------
 
 def label_all(out: Path, sheets: bool) -> dict:
@@ -545,7 +571,13 @@ def label_all(out: Path, sheets: bool) -> dict:
         el = elements(row, lay, examples["icon"])
         b, _ = badge(row, lay.x0, templates)
         rec = {"badge": b, "weapon": None, "agent": None, "headshot": False, "wallbang": False,
-               "ability": False}
+               "ability": False, "victim": None}
+        if examples["victim"]:
+            rec["victim"], vw, vv = victim(row, examples["victim"])
+            if rec["victim"]:
+                by_label[("victim", rec["victim"])].append((p.stem, vw))
+            else:
+                unknown["victim"].append((p.stem, vv, vw))
         for kind in ("agent", "weapon"):      # the agent first: abilities depend on it
             if el[kind] is None:
                 continue

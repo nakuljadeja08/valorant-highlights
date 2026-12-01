@@ -337,7 +337,9 @@ async function analyzeTab(p, el) {
 // Plays: every play, best first; preview one, or leave it out of every video.
 function playCard(pid, x, actions = true) {
   const kills = x.kills.length;
-  const bits = [x.agent, x.weapons.join(", "), x.headshots ? `${x.headshots} HS` : ""].filter(Boolean).join(" · ");
+  const on = [...new Set(x.victims || [])];
+  const bits = [x.agent, x.weapons.join(", "), x.headshots ? `${x.headshots} HS` : "",
+    on.length ? `on ${on.slice(0, 3).join(", ")}${on.length > 3 ? "…" : ""}` : ""].filter(Boolean).join(" · ");
   return html`
     <div class="play ${x.vetoed ? "vetoed" : ""}">
       <button class="thumb" data-preview="${x.id}" aria-label="Play this clip"><img loading="lazy" alt="" src="/api/projects/${enc(pid)}/thumb?play=${enc(x.id)}"></button>
@@ -410,7 +412,7 @@ async function playsTab(p, el) {
 
 // Names: what Flashbacks couldn't name, grouped; name a group once and every
 // kill like it gets the name. Names are saved on this computer only.
-const KIND_LABEL = { weapon: "Weapon", agent: "Your agent", icon: "Icon", ability: "Ability" };
+const KIND_LABEL = { weapon: "Weapon", agent: "Your agent", icon: "Icon", ability: "Ability", victim: "Victim's agent" };
 const fileUrl = (pid, rel) => `/api/projects/${enc(pid)}/file/${rel.split("/").map(enc).join("/")}`;
 
 async function namesTab(p, el) {
@@ -452,7 +454,7 @@ async function namesTab(p, el) {
         <div class="row spread"><b>${KIND_LABEL[c.kind] || c.kind}</b><span class="tag">${c.count} ${c.count === 1 ? "kill" : "kills"}</span></div>
         <div class="crop ${c.kind}"><img alt="The unnamed ${c.kind}" src="${fileUrl(p.id, c.file)}"></div>
         <div class="rows">${raw(c.rows.slice(0, 3).map((r) => `<img loading="lazy" alt="A kill-feed row it was cut from" src="${fileUrl(p.id, `rows/${r}.png`)}">`).join(""))}</div>
-        <p class="small muted" style="margin:0">${c.guess ? `Closest known: ${c.guess} (${Math.round(c.score * 100)}% alike; ${c.kind === "agent" ? 75 : 80}% names it)` : " "}</p>
+        <p class="small muted" style="margin:0">${c.guess ? `Closest known: ${c.guess} (${Math.round(c.score * 100)}% alike; ${["agent", "victim"].includes(c.kind) ? 75 : 80}% names it)` : " "}</p>
         <form class="row" data-name="${c.id}">
           <input name="name" list="names-${c.kind}" placeholder="${c.kind === "icon" ? "headshot or wallbang" : c.kind === "weapon" ? "Name this weapon or ability" : `Name this ${c.kind}`}" required maxlength="40" class="grow" aria-label="Name for this ${c.kind}">
           <button class="primary">Save</button>
@@ -513,6 +515,8 @@ const FIELD = {
   min_badge: (s) => html`<label class="field">Rounds with<select name="min_badge"><option value="4" ${raw(s.pick.min_badge === 4 ? "selected" : "")}>4K or ace</option><option value="5" ${raw(s.pick.min_badge === 5 ? "selected" : "")}>aces only</option><option value="3" ${raw(s.pick.min_badge === 3 ? "selected" : "")}>3K or more</option></select></label>`,
   weapon: (s, f) => html`<label class="field">Weapon or ability<select name="weapon">${raw(Object.entries(f.weapons).map(([w, n]) =>
     `<option value="${esc(w)}" ${s.pick.weapon === w ? "selected" : ""}>${esc(w)} (${n} kills)</option>`).join("") || "<option value=''>no weapons named yet</option>")}</select></label>`,
+  victim: (s, f) => html`<label class="field">Kills on<select name="victim">${raw(Object.entries(f.victims || {}).map(([a, n]) =>
+    `<option value="${esc(a)}" ${s.pick.victim === a ? "selected" : ""}>${esc(a)} (${n} plays)</option>`).join("") || "<option value=''>no victims named yet</option>")}</select></label>`,
   agent: (s, f) => html`<label class="field">Agent<select name="agent">${raw(Object.entries(f.agents).map(([a, n]) =>
     `<option value="${esc(a)}" ${s.pick.agent === a ? "selected" : ""}>${esc(a)} (${n} plays)</option>`).join("") || "<option value=''>no agents named yet</option>")}</select></label>`,
   from: (s, f) => html`<label class="field">From<input name="from" type="date" value="${(s.pick.from || f.first_date || "").replaceAll(".", "-")}"></label>`,
@@ -533,12 +537,14 @@ async function createTab(p, el) {
   const suggested = (s) =>
     "weapon" in s.pick ? { name: `${s.pick.weapon || "weapon"}-only`.toLowerCase(), title: `${s.pick.weapon} Only` }
     : "agent" in s.pick ? { name: (s.pick.agent || "agent").toLowerCase(), title: s.pick.agent || "" }
+    : "victim" in s.pick ? { name: `on-${s.pick.victim || "agent"}`.toLowerCase(), title: s.pick.victim ? `${s.pick.victim} Down` : "" }
     : {};
   const fresh = (ps) => {
     const s = structuredClone(ps.spec);
     s.name = ps.id;
     if ("weapon" in s.pick) s.pick.weapon = Object.keys(facets.weapons)[0] || "";
     if ("agent" in s.pick) s.pick.agent = Object.keys(facets.agents)[0] || "";
+    if ("victim" in s.pick) s.pick.victim = Object.keys(facets.victims || {})[0] || "";
     Object.assign(s, suggested(s));
     return s;
   };
@@ -579,6 +585,7 @@ async function createTab(p, el) {
     if (has("min_badge")) spec.pick.min_badge = +v("min_badge");
     if (has("weapon")) spec.pick.weapon = v("weapon");
     if (has("agent")) spec.pick.agent = v("agent");
+    if (has("victim")) spec.pick.victim = v("victim");
     if (has("from")) { if (v("from")) spec.pick.from = v("from").replaceAll("-", "."); else delete spec.pick.from; }
     if (has("to")) { if (v("to")) spec.pick.to = v("to").replaceAll("-", "."); else delete spec.pick.to; }
     if (has("order")) spec.order = v("order");

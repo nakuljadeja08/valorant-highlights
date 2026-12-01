@@ -84,3 +84,13 @@ def test_headshots_filter():
     assert not select.matches(mixed, {"headshots": True})
     assert not select.matches(unread, {"headshots": True})
     assert select.matches(mixed, {"headshots": False})
+
+
+def test_victim_filter_counts_any_kill_on_that_agent():
+    play = {"kills": [1.0, 2.0, 3.0], "score": 3.0,
+            "labels": [{"badge": 0, "victim": "Sova"}, {"badge": 0, "victim": "Jett"}, None]}
+    assert select.matches(play, {"victim": "Jett"})
+    assert select.matches(play, {"victim": ["Omen", "Sova"]})
+    assert not select.matches(play, {"victim": "Omen"})
+    assert not select.matches({"kills": [1.0], "score": 1.0}, {"victim": "Jett"})   # unlabelled
+    select.validate({"name": "on-jett", "pick": {"victim": "Jett"}})

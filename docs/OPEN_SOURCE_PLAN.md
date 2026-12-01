@@ -48,8 +48,8 @@ with notes where things changed.
       projects in `~/.flashbacks`
 - [x] Home page with a system check, projects and settings
 - [x] Clips, Analyze, Plays, Names, Create and Videos tabs
-- [x] All 8 presets: Highlights, Slow-mo finisher, Aces & 4Ks, Headshots
-      only, One weapon, One agent, Session recap, Shorts pack
+- [x] All 9 presets: Highlights, Slow-mo finisher, Aces & 4Ks, Headshots
+      only, One weapon, Kills on one agent, One agent, Session recap, Shorts pack
 - [x] A play opens in the browser (range requests), and plays can be left out
 - [x] Names tab: name what Flashbacks couldn't, with a click (PR #12)
 - [ ] Drag and drop a few files into a project (only folders for now)
@@ -74,7 +74,8 @@ with notes where things changed.
 **Next, not started**
 - [x] Ability kills named from the ability icons. On your rows: Hunter's Fury
       ×3 and Shock Bolt ×1, unnamed weapons 12 → 8, nothing else changed
-- [ ] The victim's agent
+- [x] The victim's agent: 332 of 334 kills on your rows, a "Kills on one
+      agent" style, and victims on play cards
 - [x] Your agent's portrait crop landed on the "Me" tag or your name on rows
       whose chevron was faded. Now the window that looks more like an agent
       wins: unnamed agents 7 → 1 (Reyna ×5, Cypher ×1), nothing else changed
@@ -298,7 +299,8 @@ Ship an early **v0.1** after Phases 0–1 plus the Import → Analyze → Create
 >   - 4 guns with scenery touching the icon.
 > - **Abilities (done later):** 120 ability icons, matched only against your
 >   own agent's abilities; an ability kill is stored as its "weapon".
-> - **Not done yet:** reading the victim's agent.
+> - **Victims (done later):** the same portraits mirrored over the row's red
+>   (`labels/victim/`); 332 of 334 named, the 2 left were too close to call.
 
 ### What "agent" means today
 `labels.py` reads two things from each of your kill-feed rows: the **portrait of

@@ -19,6 +19,10 @@ How the art maps onto a real kill-feed row was measured on 334 real rows:
   real examples (once two real examples misnamed Breach as Brimstone were fixed).
 - weapon: the icon is mirrored (the art faces left, the feed right), trimmed
   and scaled by 0.44, white over the row's colour.
+- victim: the same portrait mirrored (the victim faces left), flush right in
+  the 48 x 60 window at the row's right end, over the victim part's red. On
+  the 334 rows, mirrored art named victims at a median 0.93 (not mirrored:
+  0.55), the window landing at x 712-714 of 800 on every row.
 - ability: each agent's ability `displayIcon`, as drawn, 24 px tall over the
   row's colour, plus ability/agents.json (which agent each ability is). On the
   4 ability kills among those rows, it scored 0.67-0.89 against the right
@@ -45,6 +49,7 @@ AGENT_BG = (60, 220, 200)                    # BGR: the outline's yellow-green
 WEAPON_SCALE = 0.44
 WEAPON_BG = (150, 170, 90)                   # BGR: the row's teal-green behind the icon
 ABILITY_H = 24                               # an ability icon's height in the feed
+VICTIM_BG = (82, 85, 188)                    # BGR: the victim part's red behind the portrait
 
 
 # --- download ------------------------------------------------------------------
@@ -140,7 +145,21 @@ def ability_example(art: np.ndarray) -> np.ndarray:
     return cv2.copyMakeBorder(img, 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=WEAPON_BG)
 
 
-MAKE = {"agent": agent_example, "weapon": weapon_example, "ability": ability_example}
+def victim_example(art: np.ndarray) -> np.ndarray:
+    """The 48 x 60 window labels.victim() cuts at the right end of a row: the
+    victim's portrait faces left (the art mirrored), flush right, over red."""
+    art = art[:, ::-1]
+    img = _over(art, VICTIM_BG)
+    w = round(art.shape[1] * AGENT_H / art.shape[0])
+    img = cv2.resize(img, (w, AGENT_H), interpolation=cv2.INTER_AREA)
+    canvas = np.full((48, 60, 3), VICTIM_BG, np.float32)
+    x1, y1 = 60 - AGENT_X, min(48, AGENT_Y + AGENT_H)
+    canvas[AGENT_Y:y1, max(0, x1 - w):x1] = img[:y1 - AGENT_Y, max(0, w - x1):]
+    return np.clip(canvas, 0, 255).astype(np.uint8)
+
+
+MAKE = {"agent": agent_example, "weapon": weapon_example, "ability": ability_example,
+        "victim": victim_example}
 CHECKED = ("agent", "weapon")    # kinds --check compares with real examples
 
 
@@ -216,6 +235,7 @@ def main():
     ap.add_argument("--check", type=Path, metavar="OUT", help="compare with real examples on OUT/rows")
     a = ap.parse_args()
     art, owner = fetch(a.cache, a.refresh)
+    art["victim"] = art["agent"]         # the same portraits, as the victim side shows them
     written = make(art, a.dest, owner)
     for kind, names in written.items():
         print(f"{len(names)} {kind}s -> {a.dest / kind}: {', '.join(names)}")

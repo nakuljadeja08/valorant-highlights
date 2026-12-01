@@ -13,6 +13,7 @@
 #   min_score = 6.0
 #   weapon    = "Sheriff"      every kill used it (or one of a list); unnamed weapons fail
 #   agent     = "Cypher"       the agent you played (or a list)
+#   victim    = "Jett"         at least one kill was on this agent (or one of a list)
 #   headshots = true           every kill was a headshot
 #   from / to = "2025.04"      clip date, any prefix of YYYY.MM.DD (inclusive)
 # order: "build" (default: open with the 2nd best, rise, end on the best),

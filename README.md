@@ -90,7 +90,8 @@ computer). Then:
    for each group, then press Apply. The names are saved on your computer and
    used for every project.
 6. **Create**: pick a style (Highlights, Slow-mo finisher, Aces & 4Ks,
-   Headshots only, One weapon, One agent, Session recap, Shorts pack), adjust
+   Headshots only, One weapon, Kills on one agent, One agent, Session recap,
+   Shorts pack), adjust
    it, check which plays it picks, and render.
 7. **Videos**: watch the result, or open its folder.
 
@@ -134,6 +135,7 @@ every option:
 - **Aces & 4Ks**: `pick = { min_badge = 4 }`.
 - **One weapon / one agent**: `pick = { weapon = "Sheriff" }`, `pick = { agent = "Jett" }`.
   An ability works as a weapon: `pick = { weapon = "Hunter's Fury" }`.
+- **Kills on one agent**: `pick = { victim = "Jett" }` keeps plays where at least one kill was on Jett.
 - **Session recap**: `order = "date"`, optionally `from` / `to` a date.
 - **Shorts**: `aspect = "9:16"` gives one vertical video per play, with the kill feed enlarged.
 
@@ -182,7 +184,8 @@ api.render(doc, "C:/path/to/clips", "out")
    from real footage. Ability kills show the ability's icon where the gun would
    be. When no weapon matches, it's compared with your agent's abilities (120
    shipped, e.g. Hunter's Fury, Showstopper), and an ability kill counts as
-   that "weapon" in filters and titles. Anything unmatched is grouped into clusters in
+   that "weapon" in filters and titles. The victim's agent is read from the
+   portrait at the row's right end, which faces the other way. Anything unmatched is grouped into clusters in
    `out/labels/new/<kind>/`. Name them on the app's **Names** tab, or by
    copying one to `~/.flashbacks/labels/<kind>/<Name>__1.png` and running step 2
    again.
