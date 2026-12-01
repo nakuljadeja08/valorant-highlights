@@ -22,7 +22,7 @@ comes next is in [docs/OPEN_SOURCE_PLAN.md](docs/OPEN_SOURCE_PLAN.md).
 
 ### Windows: one command
 
-Paste this into PowerShell. You don't need Python installed:
+Paste this into PowerShell. You don't need Python or git installed:
 
 ```powershell
 powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/nakuljadeja08/valorant-highlights/main/install.ps1 | iex"
@@ -35,6 +35,7 @@ It installs three things, each only if it's missing, then opens Flashbacks:
 - Flashbacks itself.
 
 Read [install.ps1](install.ps1) first if you like. Run the command again to update.
+If something fails it stops and says what; nothing is left half-set in your terminal.
 
 ### macOS, Linux, or if you already use Python
 
@@ -50,12 +51,14 @@ Then install Flashbacks with [uv](https://docs.astral.sh/uv/getting-started/inst
 (uv brings its own Python) or with pipx (needs Python 3.11+):
 
 ```powershell
-uv tool install git+https://github.com/nakuljadeja08/valorant-highlights
+uv tool install "flashbacks @ https://github.com/nakuljadeja08/valorant-highlights/archive/refs/heads/main.zip"
 ```
 
 ```powershell
-pipx install git+https://github.com/nakuljadeja08/valorant-highlights
+pipx install "flashbacks @ https://github.com/nakuljadeja08/valorant-highlights/archive/refs/heads/main.zip"
 ```
+
+(With git installed, `git+https://github.com/nakuljadeja08/valorant-highlights` works too.)
 
 To update, run the same command with `--force` (uv) or use `pipx upgrade flashbacks`.
 To remove it: `uv tool uninstall flashbacks` or `pipx uninstall flashbacks`.

@@ -64,7 +64,11 @@ with notes where things changed.
 - [x] `pyproject.toml` and the `flashbacks` command
 - [x] Install with `uv tool` or `pipx`, plus a one-line Windows installer
       (`install.ps1`)
-- [ ] Run `install.ps1` end to end on a clean Windows machine
+- [x] Run `install.ps1` end to end on a clean Windows setup (only Windows'
+      own folders on PATH: no uv, Python or git); re-run and a failed install
+      checked too. It installs from a .zip, so git isn't needed
+- [ ] Make the repository public: the one-line install (and its .zip) only
+      works for others once it is
 - [ ] A PyInstaller bundle (left out for now: size and ffmpeg licensing)
 - [ ] Publish to PyPI (the name needs checking first)
 
