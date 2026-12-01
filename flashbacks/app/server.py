@@ -16,8 +16,10 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .. import api, labels as _labels, media, select as _select
+from .. import api, media
+from .. import labels as _labels
 from .. import plays as _plays
+from .. import select as _select
 from ..plays import thumbnail
 from . import projects as P
 from .presets import PRESETS
@@ -136,7 +138,7 @@ def summary(play: dict, vetoed: set[str]) -> dict:
             # each kill, for the preview: when, with what, on whom; key flags it "not mine"
             "details": [{"t": t, "key": _plays.kill_key(Path(play["clip"]).stem, t),
                          **{k: (l or {}).get(k) for k in ("weapon", "victim", "headshot")}}
-                        for t, l in zip(play["kills"], play.get("labels") or [None] * len(play["kills"]))],
+                        for t, l in zip(play["kills"], play.get("labels") or [None] * len(play["kills"]), strict=True)],
             "headshots": sum(bool(l.get("headshot")) for l in labs),
             "vetoed": play["id"] in vetoed}
 

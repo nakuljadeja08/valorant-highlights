@@ -36,8 +36,14 @@ def test_montage_and_render(clips, tmp_path):
     assert len(doc["plays"]) == 2 and doc["height"] == 720
     steps = []
     r = api.render(doc, clips, tmp_path, encoder="x264",
-                   progress=lambda d, t, m: steps.append((d, t)))
-    assert r["path"].exists() and steps[-1] == (3, 3)
+                   progress=lambda d, t, m: steps.append((d, t, m)))
+    assert r["path"].exists() and steps[-1][:2] == (100, 100)
+    # real percentages from ffmpeg: in whole percent, only ever going up, with
+    # steps in between (not just one report per play), and the join reported
+    pcts = [d for d, t, _ in steps]
+    assert all(t == 100 for _, t, _ in steps) and pcts == sorted(pcts)
+    assert len([p for p in pcts if 0 < p < 100]) >= 3
+    assert any("joining" in m for _, _, m in steps)
     info = media.probe(r["path"])
     assert (info["width"], info["height"]) == (1280, 720)
     # 2 cards of 2.5 s + 2 plays of 4 s (slow-mo adds 1.5 s each), 3 crossfades of 0.4 s

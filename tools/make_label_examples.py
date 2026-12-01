@@ -38,8 +38,8 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from flashbacks import labels as L          # noqa: E402
-from flashbacks.media import home            # noqa: E402
+from flashbacks import labels as L  # noqa: E402
+from flashbacks.media import home  # noqa: E402
 
 API = "https://valorant-api.com/v1"
 UA = {"User-Agent": "flashbacks-label-maker"}

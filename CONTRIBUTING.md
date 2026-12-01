@@ -26,6 +26,7 @@ clips of other people's matches without their consent.
 python -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"     # macOS/Linux: .venv/bin/python
 .venv\Scripts\python -m pytest
+.venv\Scripts\ruff check flashbacks tests tools     # CI runs this too
 ```
 
 `pip install -e` also puts the `flashbacks` command in the venv, running your

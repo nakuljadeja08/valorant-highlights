@@ -23,6 +23,7 @@ usage: flashbacks render [NAME ...] --clips FOLDER [--out out]
 import argparse
 import json
 import subprocess
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -76,10 +77,57 @@ COLOR = ["-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt7
 AUDIO = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
 
 
-def run(cmd: list[str]):
-    p = subprocess.run(cmd, capture_output=True, text=True)
+def run(cmd: list[str], on_seconds=None):
+    """Run ffmpeg. With on_seconds, call it with the seconds of output written
+    so far, as ffmpeg reports them (-progress), about twice a second."""
+    if on_seconds is None:
+        p = subprocess.run(cmd, capture_output=True, text=True)
+        if p.returncode:
+            raise RuntimeError(f"ffmpeg failed ({p.returncode}):\n{p.stderr[-2000:]}")
+        return
+    cmd = [cmd[0], "-progress", "pipe:1", "-nostats", *cmd[1:]]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    err: list[str] = []
+    # drain stderr alongside, so a chatty ffmpeg can't block on a full pipe
+    drain = threading.Thread(target=lambda: err.extend(p.stderr), daemon=True)
+    drain.start()
+    for line in p.stdout:
+        key, _, val = line.strip().partition("=")
+        if key == "out_time_us" and val.isdigit():
+            on_seconds(int(val) / 1e6)
+    p.wait()
+    drain.join()
     if p.returncode:
-        raise RuntimeError(f"ffmpeg failed ({p.returncode}):\n{p.stderr[-2000:]}")
+        raise RuntimeError(f"ffmpeg failed ({p.returncode}):\n{''.join(err)[-2000:]}")
+
+
+class Meter:
+    """Render progress in whole percent of the video seconds to encode, summed
+    over the parts encoding at once; reports only when the percent moves."""
+
+    def __init__(self, progress: Progress | None, parts: dict, label: str = ""):
+        self.progress, self.parts = progress, dict(parts)     # key -> seconds that part encodes
+        self.total = max(sum(self.parts.values()), 1e-6)
+        self.done = dict.fromkeys(self.parts, 0.0)
+        self.label, self.pct = label, -1
+        self.lock = threading.Lock()
+
+    def at(self, key, seconds: float, label: str | None = None):
+        with self.lock:
+            self.done[key] = min(max(seconds, self.done[key]), self.parts[key])
+            if label:
+                self.label = label
+            pct = min(99, int(100 * sum(self.done.values()) / self.total))
+            if pct != self.pct:
+                self.pct = pct
+                report(self.progress, pct, 100, self.label)
+
+    def finished(self, key, label: str | None = None):
+        self.at(key, self.parts[key], label)
+
+    def feed(self, key):
+        """An on_seconds callback for run(), for this part."""
+        return lambda s: self.at(key, s)
 
 
 def duration(path: Path) -> float:
@@ -164,7 +212,7 @@ def footage(play: dict, slowmo: bool) -> tuple[str, float]:
     return ";".join(g), dur + (SLOW - 1) * (s1 - s0)
 
 
-def segment(play: dict, clips: Path, cache: Path, slowmo: bool = True) -> Path:
+def segment(play: dict, clips: Path, cache: Path, slowmo: bool = True, on_seconds=None) -> Path:
     """The play's footage as an SDR intermediate at 60 fps (cached by clip,
     times, height, slow-mo and, for HDR, the tone-mapping)."""
     stem = Path(play["clip"]).stem
@@ -182,7 +230,7 @@ def segment(play: dict, clips: Path, cache: Path, slowmo: bool = True) -> Path:
          "-t", f"{play['end'] - play['start']:.3f}",   # an input limit: slow-mo makes the output longer
          "-i", str(clips / play["clip"]),
          "-filter_complex", fc, "-map", "[v]", "-map", "[as]",
-         *ENCODERS[encoder]["mid"], *COLOR, *AUDIO, "-movflags", "+faststart", str(tmp)])
+         *ENCODERS[encoder]["mid"], *COLOR, *AUDIO, "-movflags", "+faststart", str(tmp)], on_seconds)
     tmp.replace(path)
     return path
 
@@ -229,7 +277,12 @@ def card(lines: list[str], cache: Path) -> Path:
     return path
 
 
-def assemble(segs: list[Path], music: Path | None, dest: Path):
+def joined_seconds(durs: list[float]) -> float:
+    """How long the segments are once crossfaded together."""
+    return sum(durs) - FADE_S * max(0, len(durs) - 1)
+
+
+def assemble(segs: list[Path], music: Path | None, dest: Path, on_seconds=None):
     """Crossfade the segments into one video; mix in music if given."""
     durs = [duration(s) for s in segs]
     n = len(segs)
@@ -258,12 +311,12 @@ def assemble(segs: list[Path], music: Path | None, dest: Path):
     tmp = dest.with_suffix(".part.mp4")
     run([tool("ffmpeg"), "-v", "error", "-y", *inputs, "-filter_complex", ";".join(parts),
          "-map", "[vout]", "-map", "[aout]", "-r", str(FPS), *ENCODERS[encoder]["final"], *COLOR,
-         *AUDIO, "-movflags", "+faststart", str(tmp)])
+         *AUDIO, "-movflags", "+faststart", str(tmp)], on_seconds)
     tmp.replace(dest)
     return total
 
 
-def short(play: dict, clips: Path, dest: Path, slowmo: bool = True):
+def short(play: dict, clips: Path, dest: Path, slowmo: bool = True, on_seconds=None):
     """One 9:16 Short: the kill feed enlarged on top, the screen's centre below."""
     feed = (f"crop=ih*{FEED_X_W}:ih*{FEED_Y1 - FEED_Y0}:iw-ih*{FEED_X_W}:ih*{FEED_Y0},"
             f"scale={SHORT_W}:{FEED_H}")
@@ -277,20 +330,21 @@ def short(play: dict, clips: Path, dest: Path, slowmo: bool = True):
          "-t", f"{play['end'] - play['start']:.3f}",   # an input limit: slow-mo makes the output longer
          "-i", str(clips / play["clip"]),
          "-filter_complex", fc, "-map", "[v]", "-map", "[ao]",
-         *ENCODERS[encoder]["final"], *COLOR, *AUDIO, "-movflags", "+faststart", str(tmp)])
+         *ENCODERS[encoder]["final"], *COLOR, *AUDIO, "-movflags", "+faststart", str(tmp)], on_seconds)
     tmp.replace(dest)
 
 
-def _run_all(fn, items, workers: int, progress, cancel, what: str) -> list:
-    """fn over items on `workers` threads, in order, reporting each finished item
-    and stopping (after the ones running) when cancel is set."""
+def _run_all(fn, items, workers: int, meter: Meter, cancel, what: str) -> list:
+    """fn(i, item) over items on `workers` threads, in order, marking each
+    finished one on the meter and stopping (after the ones running) when cancel
+    is set."""
     results = [None] * len(items)
     with ThreadPoolExecutor(workers) as ex:
-        futs = {ex.submit(fn, it): i for i, it in enumerate(items)}
+        futs = {ex.submit(fn, i, it): i for i, it in enumerate(items)}
         try:
             for n, fut in enumerate(as_completed(futs), 1):
                 results[futs[fut]] = fut.result()
-                report(progress, n, len(items), f"{what} {n} of {len(items)}")
+                meter.finished(futs[fut], f"{what} {n} of {len(items)} done")
                 check(cancel)
         except BaseException:
             for f in futs:
@@ -310,20 +364,25 @@ def render(doc: dict, clips: Path, out: Path, workers: int = 2,
     renders.mkdir(parents=True, exist_ok=True)
     plays = doc["plays"]
     slowmo = doc.get("slowmo", True)
+    lengths = [footage(p, slowmo)[1] for p in plays]      # seconds each play encodes to
     if doc.get("aspect") == "9:16":
         folder = renders / doc["name"]
         folder.mkdir(exist_ok=True)
-        _run_all(lambda ip: short(ip[1], clips, folder / f"{ip[0]:02d}.mp4", slowmo),
-                 list(enumerate(plays, 1)), workers, progress, cancel, "Short")
+        meter = Meter(progress, dict(enumerate(lengths)), "encoding the Shorts")
+        _run_all(lambda i, p: short(p, clips, folder / f"{i + 1:02d}.mp4", slowmo, meter.feed(i)),
+                 plays, workers, meter, cancel, "Short")
+        report(progress, 100, 100, "done")
         (folder / "plays.json").write_text(json.dumps(
             [{"short": f"{i:02d}.mp4", "id": p["id"]} for i, p in enumerate(plays, 1)],
             indent=1), encoding="utf-8")
         return {"path": folder, "plays": len(plays), "seconds": None}
     cache = out / "segments"
     cache.mkdir(exist_ok=True)
-    total_steps = len(plays) + 1
-    segs = _run_all(lambda p: segment(p, clips, cache, slowmo), plays, workers,
-                    lambda d, t, m: report(progress, d, total_steps, m), cancel, "play")
+    # the work: each play's footage, then the whole video again when joining
+    meter = Meter(progress, {**dict(enumerate(lengths)), "join": joined_seconds(lengths)},
+                  "encoding the plays")
+    segs = _run_all(lambda i, p: segment(p, clips, cache, slowmo, meter.feed(i)), plays, workers,
+                    meter, cancel, "play")
     kills = sum(len(p["kills"]) for p in plays)
     if doc.get("title"):
         sub = doc.get("subtitle", f"{len(plays)} plays · {kills} kills")
@@ -335,10 +394,13 @@ def render(doc: dict, clips: Path, out: Path, workers: int = 2,
         print(f"  warning: music {music} not found: rendering with game audio only")
         music = None
     check(cancel)
-    report(progress, len(plays), total_steps, "joining the plays")
+    meter.at("join", 0, "joining the plays")
     dest = renders / f"{doc['name']}.mp4"
-    total = assemble(segs, music, dest)
-    report(progress, total_steps, total_steps, "done")
+    # the joined video also has the cards: scale its seconds to the estimate
+    join_s = joined_seconds([duration(s) for s in segs]) or 1
+    total = assemble(segs, music, dest,
+                     lambda s: meter.at("join", s * meter.parts["join"] / join_s))
+    report(progress, 100, 100, "done")
     if music and (song := duration(music)) < total:
         print(f"  note: {music.name} is {song:.0f}s, the video {total:.0f}s: the song restarts at "
               f"{song:.0f}s (a shorter pick length would end the video with the song)")
