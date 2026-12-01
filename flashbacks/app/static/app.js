@@ -601,7 +601,21 @@ const FIELD = {
   from: (s, f) => html`<label class="field">From<input name="from" type="date" value="${(s.pick.from || f.first_date || "").replaceAll(".", "-")}"></label>`,
   to: (s, f) => html`<label class="field">To<input name="to" type="date" value="${(s.pick.to || f.last_date || "").replaceAll(".", "-")}"></label>`,
   order: (s) => html`<label class="field">Order<select name="order"><option value="build" ${raw((s.order || "build") === "build" ? "selected" : "")}>build up to the best</option><option value="score" ${raw(s.order === "score" ? "selected" : "")}>best first</option><option value="date" ${raw(s.order === "date" ? "selected" : "")}>as played</option></select></label>`,
-  slowmo: (s) => html`<label class="field">Last kill of each play<select name="slowmo"><option value="1" ${raw(s.slowmo !== false ? "selected" : "")}>half-speed slow-mo</option><option value="0" ${raw(s.slowmo === false ? "selected" : "")}>real speed</option></select></label>`,
+  slowmo: (s) => {
+    const on = s.slowmo === false || s.slowmo === "off" ? "off" : s.slowmo === "every" ? "every" : "last";
+    const speed = s.slowmo_speed || 2;
+    const opt = (v, cur, text) => `<option value="${v}" ${v === cur ? "selected" : ""}>${text}</option>`;
+    return html`<label class="field">Slow-mo<select name="slowmo">${raw(
+      opt("last", on, "last kill of each play") + opt("every", on, "every kill") + opt("off", on, "none, real speed"))}</select></label>
+      <label class="field">Slow-mo speed<select name="slowmo_speed" ${raw(on === "off" ? "disabled" : "")}>${raw(
+      opt("2", String(speed), "half speed") + opt("3", String(speed), "a third") + opt("4", String(speed), "a quarter"))}</select></label>`;
+  },
+  transition: (s) => {
+    const cur = s.transition || "fade";
+    const names = { fade: "crossfade", cut: "hard cut", black: "dip to black", flash: "white flash", slide: "slide", zoom: "zoom in" };
+    return html`<label class="field">Between plays<select name="transition">${raw(Object.entries(names).map(([v, text]) =>
+      `<option value="${v}" ${v === cur ? "selected" : ""}>${text}</option>`).join(""))}</select></label>`;
+  },
 };
 
 async function createTab(p, el) {
@@ -668,7 +682,14 @@ async function createTab(p, el) {
     if (has("from")) { if (v("from")) spec.pick.from = v("from").replaceAll("-", "."); else delete spec.pick.from; }
     if (has("to")) { if (v("to")) spec.pick.to = v("to").replaceAll("-", "."); else delete spec.pick.to; }
     if (has("order")) spec.order = v("order");
-    if (has("slowmo")) spec.slowmo = v("slowmo") === "1";
+    if (has("slowmo")) {
+      const on = v("slowmo");
+      spec.slowmo = on === "off" ? false : on;
+      const sp = f.elements.namedItem("slowmo_speed");
+      sp.disabled = on === "off";
+      if (on === "off" || sp.value === "2") delete spec.slowmo_speed; else spec.slowmo_speed = +sp.value;
+    }
+    if (has("transition")) { if (v("transition") === "fade") delete spec.transition; else spec.transition = v("transition"); }
     spec.name = v("name").trim();
     for (const k of ["title", "outro"]) if (has(k)) { if (v(k).trim()) spec[k] = v(k).trim(); else delete spec[k]; }
     if (has("subtitle")) { if (v("subtitle").trim()) spec.subtitle = v("subtitle").trim(); else delete spec.subtitle; }

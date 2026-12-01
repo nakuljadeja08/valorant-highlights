@@ -48,7 +48,7 @@ with notes where things changed.
       projects in `~/.flashbacks`
 - [x] Home page with a system check, projects and settings
 - [x] Clips, Analyze, Plays, Names, Create and Videos tabs
-- [x] All 9 presets: Highlights, Slow-mo finisher, Aces & 4Ks, Headshots
+- [x] All 10 presets: Highlights, Slow-mo finisher, Hard cuts, Aces & 4Ks, Headshots
       only, One weapon, Kills on one agent, One agent, Session recap, Shorts pack
 - [x] A play opens in the browser (range requests), and plays can be left out
 - [x] Names tab: name what Flashbacks couldn't, with a click (PR #12)
@@ -57,7 +57,8 @@ with notes where things changed.
 - [x] Flag "not my kill" on any kill of a play (`out/not_mine.txt`), and put
       it back
 - [x] An estimated time left on running jobs, from the current step's pace
-- [ ] More options: transition, slow-mo on every kill or at ¼ speed
+- [x] More options: transition (crossfade, hard cut, dip to black, white flash,
+      slide, zoom), slow-mo on every kill, at ½, ⅓ or ¼ speed
 
 **Phase 3: packaging** (done, PR #11)
 - [x] `pyproject.toml` and the `flashbacks` command

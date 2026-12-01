@@ -4,7 +4,8 @@ For each play in OUT/montages/<name>.json:
   1. cut its segment once into a cached SDR intermediate (1080p60 by default)
      (OUT/segments/): HDR10 tone-mapped to BT.709, 16:10 pillarboxed to 16:9,
      ~120 fps variable-rate source resampled to a constant 60;
-  2. join the segments with short crossfades (video and game audio), fade in
+  2. join the segments with the montage's transition (a crossfade by default;
+     see TRANSITIONS) for video and game audio, fade in
      from and out to black, and mix in the montage's music if the file exists
      (game audio ducked under it) -> OUT/renders/<name>.mp4.
 A montage with aspect = "9:16" renders one Short per play instead:
@@ -36,6 +37,16 @@ HEIGHTS = (720, 1080, 1440, 2160)
 H = 1080                   # output height; the width follows at 16:9
 W = H * 16 // 9
 FADE_S = 0.4          # crossfade between plays
+# transition = "..." in a montage: (ffmpeg xfade name, seconds). "cut" is a
+# hard cut (no overlap); the others overlap the two plays for their seconds.
+TRANSITIONS = {
+    "fade": ("fade", FADE_S),          # crossfade
+    "black": ("fadeblack", 0.6),       # dip to black
+    "flash": ("fadewhite", 0.3),       # quick white flash
+    "slide": ("slideleft", 0.35),      # the next play pushes in from the right
+    "zoom": ("zoomin", 0.4),           # zoom into the next play
+    "cut": (None, 0.0),                # hard cut
+}
 EDGE_FADE_S = 0.6     # fade in from / out to black at the ends
 GAME_UNDER_MUSIC = 0.35   # game audio level while music plays
 # YouTube plays everything at about -14 LUFS; gunshots peaked at 0 dB (clipping)
@@ -175,54 +186,103 @@ def hw(play: dict) -> list[str]:
     return ["-init_hw_device", "vulkan"] if play["hdr"] and tonemap == "placebo" else []
 
 
-# Slow-mo: the moment of a play's last kill plays at half speed. The source runs
-# at ~120 fps, so half speed still shows ~60 real frames a second. The kill-feed
-# row shows 0.25-1 s after the shot, so the window starts SLOW_BEFORE_S before it.
+# Slow-mo: the moment of a play's last kill (or of every kill) plays at half
+# speed, or a third or a quarter. The source runs at ~120 fps, so half speed
+# still shows ~60 real frames a second (slower repeats frames). The kill-feed
+# row shows 0.25-1 s after the shot, so a window starts SLOW_BEFORE_S before it.
 SLOW_BEFORE_S, SLOW_AFTER_S, SLOW = 1.25, 0.25, 2
+SLOW_SPEEDS = (2, 3, 4)                  # slowmo_speed: 1/2, 1/3 or 1/4 speed
+SLOWMO = (True, False, "last", "every", "off")
+Slow = tuple[str, int] | None            # ("last" or "every", speed), or None: real speed
 
 
-def slow_window(play: dict) -> tuple[float, float] | None:
-    """(from, to) in seconds from the segment start, or None if it doesn't fit."""
-    k = play["kills"][-1] - play["start"]
+def slow_of(doc: dict) -> Slow:
+    """A montage's slow-mo: slowmo = true / "last" (the default), "every" or
+    false / "off"; slowmo_speed = 2 (default), 3 or 4."""
+    s = doc.get("slowmo", True)
+    if s is False or s == "off":
+        return None
+    return ("last" if s is True else s), int(doc.get("slowmo_speed", SLOW))
+
+
+def transition_of(doc: dict) -> tuple[str | None, float]:
+    """(xfade name or None for a hard cut, overlap seconds) for a montage."""
+    return TRANSITIONS[doc.get("transition", "fade")]
+
+
+def slow_window(play: dict, k: float | None = None) -> tuple[float, float] | None:
+    """(from, to) in seconds from the segment start around the kill at k (the
+    play's last kill by default), or None if it doesn't fit."""
+    k = (play["kills"][-1] if k is None else k) - play["start"]
     s0, s1 = max(0.1, k - SLOW_BEFORE_S), min(play["end"] - play["start"] - 0.1, k + SLOW_AFTER_S)
     return (round(s0, 3), round(s1, 3)) if s1 - s0 >= 0.5 else None
 
 
-def footage(play: dict, slowmo: bool) -> tuple[str, float]:
+def slow_windows(play: dict, slow: Slow) -> list[tuple[float, float]]:
+    """The slowed parts of a play, in order; kills close together share one."""
+    if not slow:
+        return []
+    kills = play["kills"] if slow[0] == "every" else play["kills"][-1:]
+    out: list[tuple[float, float]] = []
+    for k in kills:
+        if not (w := slow_window(play, k)):
+            continue
+        if out and w[0] <= out[-1][1]:         # overlaps the one before: merge
+            out[-1] = (out[-1][0], max(out[-1][1], w[1]))
+        else:
+            out.append(w)
+    return out
+
+
+def play_length(play: dict, slow: Slow) -> float:
+    """The play's length once slowed."""
+    extra = sum(b - a for a, b in slow_windows(play, slow)) * ((slow[1] - 1) if slow else 0)
+    return play["end"] - play["start"] + extra
+
+
+def footage(play: dict, slow: Slow) -> tuple[str, float]:
     """filter_complex text from [0:v][0:a] to [vs][as]: SDR BT.709 at a constant
-    60 fps, 48 kHz audio, with the last kill slowed. Returns (graph, duration)."""
-    dur = play["end"] - play["start"]
+    60 fps, 48 kHz audio, with the kills slowed. Returns (graph, duration)."""
     tm = TONEMAPS[tonemap] + "," if play["hdr"] else ""
-    win = slow_window(play) if slowmo else None
-    if not win:
-        return f"[0:v]{tm}fps={FPS}[vs];[0:a]aresample=48000:async=1[as]", dur
-    s0, s1 = win
-    # pitch drops with the speed (asetrate), the usual slow-mo sound
-    g = [f"[0:v]{tm}split=3[v1][v2][v3]",
-         f"[v1]trim=0:{s0},setpts=PTS-STARTPTS[w1]",
-         f"[v2]trim={s0}:{s1},setpts={SLOW}*(PTS-STARTPTS)[w2]",
-         f"[v3]trim={s1},setpts=PTS-STARTPTS[w3]",
-         f"[w1][w2][w3]concat=n=3:v=1:a=0,fps={FPS}[vs]",
-         "[0:a]aresample=48000:async=1,asplit=3[b1][b2][b3]",
-         f"[b1]atrim=0:{s0},asetpts=PTS-STARTPTS[c1]",
-         f"[b2]atrim={s0}:{s1},asetpts=PTS-STARTPTS,asetrate={48000 // SLOW},"
-         f"aresample=48000[c2]",
-         f"[b3]atrim={s1},asetpts=PTS-STARTPTS[c3]",
-         "[c1][c2][c3]concat=n=3:v=0:a=1[as]"]
-    return ";".join(g), dur + (SLOW - 1) * (s1 - s0)
+    wins = slow_windows(play, slow)
+    if not wins:
+        return f"[0:v]{tm}fps={FPS}[vs];[0:a]aresample=48000:async=1[as]", play["end"] - play["start"]
+    speed = slow[1]
+    # pieces at real speed and slowed, in turn: (from, to or None for the end, slowed)
+    pieces, t = [], 0.0
+    for a, b in wins:
+        if a > t:
+            pieces.append((t, a, False))
+        pieces.append((a, b, True))
+        t = b
+    pieces.append((t, None, False))
+    n = len(pieces)
+    g = [f"[0:v]{tm}split={n}" + "".join(f"[v{i}]" for i in range(n)),
+         "[0:a]aresample=48000:async=1,asplit=" + f"{n}" + "".join(f"[b{i}]" for i in range(n))]
+    for i, (a, b, slowed) in enumerate(pieces):
+        rng = f"{a}:{b}" if b is not None else f"{a}"
+        g.append(f"[v{i}]trim={rng},setpts={speed if slowed else 1}*(PTS-STARTPTS)[w{i}]")
+        # pitch drops with the speed (asetrate), the usual slow-mo sound
+        pitch = f",asetrate={48000 // speed},aresample=48000" if slowed else ""
+        g.append(f"[b{i}]atrim={rng},asetpts=PTS-STARTPTS{pitch}[c{i}]")
+    g.append("".join(f"[w{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0,fps={FPS}[vs]")
+    g.append("".join(f"[c{i}]" for i in range(n)) + f"concat=n={n}:v=0:a=1[as]")
+    return ";".join(g), play_length(play, slow)
 
 
-def segment(play: dict, clips: Path, cache: Path, slowmo: bool = True, on_seconds=None) -> Path:
+def segment(play: dict, clips: Path, cache: Path, slow: Slow = ("last", SLOW),
+            on_seconds=None) -> Path:
     """The play's footage as an SDR intermediate at 60 fps (cached by clip,
     times, height, slow-mo and, for HDR, the tone-mapping)."""
     stem = Path(play["clip"]).stem
     tm = f"-{tonemap}" if play["hdr"] else ""
-    win = slow_window(play) if slowmo else None
-    sm = f"-slow{win[0]:.2f}-{win[1]:.2f}" if win else ""
+    sm = "".join(f"-slow{a:.2f}-{b:.2f}" for a, b in slow_windows(play, slow))
+    if sm and slow[1] != SLOW:
+        sm += f"x{slow[1]}"
     path = cache / f"{stem}@{play['start']:.2f}-{play['end']:.2f}-{H}p{tm}{sm}.mp4"
     if path.exists():
         return path
-    graph, _ = footage(play, slowmo)
+    graph, _ = footage(play, slow)
     fc = (f"{graph};[vs]scale={W}:{H}:force_original_aspect_ratio=decrease"
           f":out_color_matrix=bt709:out_range=tv,pad={W}:{H}:-1:-1:black,setsar=1[v]")
     tmp = path.with_suffix(".part.mp4")
@@ -277,25 +337,33 @@ def card(lines: list[str], cache: Path) -> Path:
     return path
 
 
-def joined_seconds(durs: list[float]) -> float:
-    """How long the segments are once crossfaded together."""
-    return sum(durs) - FADE_S * max(0, len(durs) - 1)
+def joined_seconds(durs: list[float], overlap: float = FADE_S) -> float:
+    """How long the segments are once joined, each transition overlapping two."""
+    return sum(durs) - overlap * max(0, len(durs) - 1)
 
 
-def assemble(segs: list[Path], music: Path | None, dest: Path, on_seconds=None):
-    """Crossfade the segments into one video; mix in music if given."""
+def assemble(segs: list[Path], music: Path | None, dest: Path, on_seconds=None,
+             transition: str = "fade"):
+    """Join the segments with the transition; mix in music if given."""
     durs = [duration(s) for s in segs]
     n = len(segs)
     inputs = [a for s in segs for a in ("-i", str(s))]
     parts, v, a = [], "[0:v]", "[0:a]"
-    t = durs[0]
-    for i in range(1, n):
-        off = t - FADE_S
-        parts.append(f"{v}[{i}:v]xfade=transition=fade:duration={FADE_S}:offset={off:.3f}[v{i}]")
-        parts.append(f"{a}[{i}:a]acrossfade=d={FADE_S}:c1=tri:c2=tri[a{i}]")
-        v, a = f"[v{i}]", f"[a{i}]"
-        t = off + durs[i]
-    total = t
+    xf, overlap = TRANSITIONS[transition]
+    if xf is None:                          # hard cuts: one after the other
+        if n > 1:
+            parts.append("".join(f"[{i}:v][{i}:a]" for i in range(n)) + f"concat=n={n}:v=1:a=1[vc][ac]")
+            v, a = "[vc]", "[ac]"
+        total = sum(durs)
+    else:
+        t = durs[0]
+        for i in range(1, n):
+            off = t - overlap
+            parts.append(f"{v}[{i}:v]xfade=transition={xf}:duration={overlap}:offset={off:.3f}[v{i}]")
+            parts.append(f"{a}[{i}:a]acrossfade=d={overlap}:c1=tri:c2=tri[a{i}]")
+            v, a = f"[v{i}]", f"[a{i}]"
+            t = off + durs[i]
+        total = t
     parts.append(f"{v}fade=t=in:d={EDGE_FADE_S},fade=t=out:st={total - EDGE_FADE_S:.3f}"
                  f":d={EDGE_FADE_S},format=yuv420p[vout]")
     game = f"{a}afade=t=in:d={EDGE_FADE_S},afade=t=out:st={total - EDGE_FADE_S:.3f}:d={EDGE_FADE_S}"
@@ -316,12 +384,12 @@ def assemble(segs: list[Path], music: Path | None, dest: Path, on_seconds=None):
     return total
 
 
-def short(play: dict, clips: Path, dest: Path, slowmo: bool = True, on_seconds=None):
+def short(play: dict, clips: Path, dest: Path, slow: Slow = ("last", SLOW), on_seconds=None):
     """One 9:16 Short: the kill feed enlarged on top, the screen's centre below."""
     feed = (f"crop=ih*{FEED_X_W}:ih*{FEED_Y1 - FEED_Y0}:iw-ih*{FEED_X_W}:ih*{FEED_Y0},"
             f"scale={SHORT_W}:{FEED_H}")
     game = (f"crop=ih*{SHORT_W / GAME_H:.5f}:ih,scale={SHORT_W}:{GAME_H}")
-    graph, dur = footage(play, slowmo)
+    graph, dur = footage(play, slow)
     fc = (f"{graph};[vs]scale=out_color_matrix=bt709:out_range=tv,split[a][b];"
           f"[a]{feed}[feed];[b]{game}[game];[feed][game]vstack,setsar=1,"
           f"fade=t=in:d=0.3,fade=t=out:st={dur - 0.4:.3f}:d=0.4[v];[as]{LOUDNESS}[ao]")
@@ -363,13 +431,13 @@ def render(doc: dict, clips: Path, out: Path, workers: int = 2,
     renders = out / "renders"
     renders.mkdir(parents=True, exist_ok=True)
     plays = doc["plays"]
-    slowmo = doc.get("slowmo", True)
-    lengths = [footage(p, slowmo)[1] for p in plays]      # seconds each play encodes to
+    slow = slow_of(doc)
+    lengths = [play_length(p, slow) for p in plays]       # seconds each play encodes to
     if doc.get("aspect") == "9:16":
         folder = renders / doc["name"]
         folder.mkdir(exist_ok=True)
         meter = Meter(progress, dict(enumerate(lengths)), "encoding the Shorts")
-        _run_all(lambda i, p: short(p, clips, folder / f"{i + 1:02d}.mp4", slowmo, meter.feed(i)),
+        _run_all(lambda i, p: short(p, clips, folder / f"{i + 1:02d}.mp4", slow, meter.feed(i)),
                  plays, workers, meter, cancel, "Short")
         report(progress, 100, 100, "done")
         (folder / "plays.json").write_text(json.dumps(
@@ -379,9 +447,11 @@ def render(doc: dict, clips: Path, out: Path, workers: int = 2,
     cache = out / "segments"
     cache.mkdir(exist_ok=True)
     # the work: each play's footage, then the whole video again when joining
-    meter = Meter(progress, {**dict(enumerate(lengths)), "join": joined_seconds(lengths)},
+    transition = doc.get("transition", "fade")
+    overlap = TRANSITIONS[transition][1]
+    meter = Meter(progress, {**dict(enumerate(lengths)), "join": joined_seconds(lengths, overlap)},
                   "encoding the plays")
-    segs = _run_all(lambda i, p: segment(p, clips, cache, slowmo, meter.feed(i)), plays, workers,
+    segs = _run_all(lambda i, p: segment(p, clips, cache, slow, meter.feed(i)), plays, workers,
                     meter, cancel, "play")
     kills = sum(len(p["kills"]) for p in plays)
     if doc.get("title"):
@@ -397,9 +467,9 @@ def render(doc: dict, clips: Path, out: Path, workers: int = 2,
     meter.at("join", 0, "joining the plays")
     dest = renders / f"{doc['name']}.mp4"
     # the joined video also has the cards: scale its seconds to the estimate
-    join_s = joined_seconds([duration(s) for s in segs]) or 1
+    join_s = joined_seconds([duration(s) for s in segs], overlap) or 1
     total = assemble(segs, music, dest,
-                     lambda s: meter.at("join", s * meter.parts["join"] / join_s))
+                     lambda s: meter.at("join", s * meter.parts["join"] / join_s), transition)
     report(progress, 100, 100, "done")
     if music and (song := duration(music)) < total:
         print(f"  note: {music.name} is {song:.0f}s, the video {total:.0f}s: the song restarts at "
