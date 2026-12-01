@@ -38,6 +38,23 @@ homepage) must sit inside `flashbacks/`, or a normal install won't include it.
 To try the Windows installer's final step on your own changes:
 `uv tool install --force .` from the repo folder.
 
+To run all of `install.ps1` without touching your own setup, point uv's folders
+somewhere disposable and tell the script not to change PATH or start the app:
+
+```powershell
+$t = "$env:TEMP\fb-install"
+$env:UV_INSTALL_DIR = "$t\uvbin"; $env:UV_TOOL_DIR = "$t\tools"; $env:UV_TOOL_BIN_DIR = "$t\toolbin"
+$env:UV_PYTHON_INSTALL_DIR = "$t\python"; $env:UV_CACHE_DIR = "$t\cache"; $env:UV_NO_MODIFY_PATH = "1"
+$env:FLASHBACKS_HOME = "$t\home"; $env:FLASHBACKS_NO_START = "1"
+$env:FLASHBACKS_SOURCE = "$PWD"          # or a .zip / git+ URL
+Get-Content .\install.ps1 -Raw | Invoke-Expression
+```
+
+Run it in a new PowerShell window and close that window afterwards: the settings
+above stay set in it. Starting from a PATH of only Windows' own folders
+(`$env:Path = "C:\Windows\system32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"`)
+also hides your own uv, Python and git, like a new PC.
+
 The tests need ffmpeg. They use only synthetic video and the repo's own label
 examples, never real match footage.
 
