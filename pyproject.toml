@@ -25,7 +25,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27"]
+dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.6"]
 
 [project.scripts]
 flashbacks = "flashbacks.cli:main"
@@ -47,3 +47,14 @@ flashbacks = ["assets/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+# real errors (E4/E7/E9/F), whitespace (W), import order (I), modern syntax (UP)
+# and likely bugs (B); line length isn't checked
+select = ["E4", "E7", "E9", "F", "W", "I", "UP", "B"]
+# `l` is this codebase's name for one kill's label: it's used on purpose
+ignore = ["E741"]

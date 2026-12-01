@@ -176,8 +176,8 @@ def test_name_what_flashbacks_couldnt(client, clips, tmp_path):
     assert "Vandal" in r["names"]["weapon"] and r["names"]["icon"] == ["headshot", "wallbang"]
     assert client.get(f"/api/projects/{p['id']}").json()["unnamed"] == 1
 
-    name = lambda n, c="weapon/c00_n2": client.post(f"/api/projects/{p['id']}/unnamed/name",
-                                                     json={"cluster": c, "name": n})
+    def name(n, c="weapon/c00_n2"):
+        return client.post(f"/api/projects/{p['id']}/unnamed/name", json={"cluster": c, "name": n})
     for bad in ("", "Van__dal", "../x", "x" * 41):
         assert name(bad).status_code == 400, bad
     assert name("Vandal", "weapon/nope").status_code == 404

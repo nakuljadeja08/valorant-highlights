@@ -72,7 +72,7 @@ def timeline(doc: dict) -> list[tuple[float, dict | None]]:
     slowmo = doc.get("slowmo", True)
     items = ([None] if doc.get("title") else []) + doc["plays"] + ([None] if doc.get("outro") else [])
     out, t = [], 0.0
-    for i, it in enumerate(items):
+    for it in items:
         out.append((t, it))
         t += (CARD_S if it is None else play_length(it, slowmo)) - FADE_S
     return out
@@ -91,7 +91,7 @@ def chapters(doc: dict, total: float) -> list[str]:
         return []
     starts = [0.0] + [t + FADE_S / 2 for t, _ in marks[1:]]   # cut at mid-crossfade
     chs: list[list] = []                       # [start, label, plays folded in]
-    for s, (_, play) in zip(starts, marks):
+    for s, (_, play) in zip(starts, marks, strict=True):
         if chs and s - chs[-1][0] < CHAPTER_MIN_S:   # the open chapter is too short yet
             chs[-1][2] += 1
             continue

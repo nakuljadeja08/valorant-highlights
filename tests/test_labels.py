@@ -164,7 +164,7 @@ def test_a_faded_chevron_still_finds_your_portrait():
     row[:, 620:700] = RED
     ys, xs = np.nonzero(labels.CHEVRON > 0)
     def chevron(x0, every=1):
-        for y, x in zip(ys, xs):
+        for y, x in zip(ys, xs, strict=True):
             if y % every == 0:
                 row[2 + y, x0 - labels.CHEVRON_X + x] = yellow
     chevron(200, every=2)                          # the real one, faded

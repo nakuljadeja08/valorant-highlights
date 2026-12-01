@@ -37,8 +37,8 @@ with notes where things changed.
       weapons went from 25 to 12)
 - [x] Quick check of the first 3 clips before the full run, and clips with
       no kill-feed rows are flagged
-- [ ] Render progress from ffmpeg's `-progress` (it's reported per segment
-      for now)
+- [x] Render progress from ffmpeg's `-progress`: whole percent of the video
+      seconds to encode, across the plays encoding at once and the final join
 - [ ] Stretched 4:3 / 5:4, 21:9 and colorblind modes: no footage yet to
       measure them
 - [ ] A public validation set and `docs/compatibility.md`
@@ -71,7 +71,7 @@ with notes where things changed.
 - [x] 56 tests: unit tests, the pipeline on synthetic clips, a libx264
       render smoke test, the app's API, and the CLI
 - [x] CI on Windows and Linux
-- [ ] A lint step in CI
+- [x] A lint step in CI (ruff, rules in `pyproject.toml`)
 
 **Next, not started**
 - [x] Ability kills named from the ability icons. On your rows: Hunter's Fury

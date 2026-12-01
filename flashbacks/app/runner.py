@@ -9,7 +9,7 @@ import queue
 import threading
 import time
 import traceback
-from typing import Callable
+from collections.abc import Callable
 
 from ..jobs import Cancelled
 

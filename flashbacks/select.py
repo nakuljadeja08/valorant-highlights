@@ -243,7 +243,7 @@ def main():
     try:
         montages = load_config(Path(a.config) if a.config else None)
     except ValueError as e:
-        raise SystemExit(str(e))
+        raise SystemExit(str(e)) from None
     names = [m["name"] for m in montages]
     plays = json.loads((out / "plays.json").read_text(encoding="utf-8"))
     vetoes = read_vetoes(Path(a.vetoes))

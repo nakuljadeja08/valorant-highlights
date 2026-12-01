@@ -4,7 +4,8 @@ Every stage takes an optional `progress(done, total, message)` callback and an
 optional `cancel` event (anything with is_set(), e.g. threading.Event). The
 CLIs print progress; the app streams it to the page.
 """
-from typing import Callable, Protocol
+from collections.abc import Callable
+from typing import Protocol
 
 Progress = Callable[[int, int, str], None]
 

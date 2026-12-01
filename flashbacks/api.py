@@ -16,8 +16,13 @@ command-line tools do, so the two can be mixed.
 import json
 from pathlib import Path
 
-from . import batch, labels as _labels, media, plays as _plays, render as _render, select as _select
-from .jobs import Cancelled, Event, Progress, check as _check_cancel, report  # noqa: F401 (re-exported)
+from . import batch, media
+from . import labels as _labels
+from . import plays as _plays
+from . import render as _render
+from . import select as _select
+from .jobs import Cancelled, Event, Progress, report  # noqa: F401 (re-exported)
+from .jobs import check as _check_cancel
 
 
 def check() -> list[str]:

@@ -100,7 +100,7 @@ function showJob(j) {
     <div class="row spread">
       <b>${j.title}</b>
       <span class="row">
-        <span class="muted small">${j.state === "queued" ? "waiting for another job" : running ? (j.total ? `${j.done} / ${j.total}${fmtEta(j.eta)}` : "") : j.state}</span>
+        <span class="muted small">${j.state === "queued" ? "waiting for another job" : running ? (j.total ? `${j.kind === "render" ? `${j.done}%` : `${j.done} / ${j.total}`}${fmtEta(j.eta)}` : "") : j.state}</span>
         ${raw(running ? `<button data-cancel="${esc(j.id)}">Cancel</button>` : "")}
       </span>
     </div>

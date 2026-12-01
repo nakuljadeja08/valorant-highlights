@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 from datetime import datetime
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 
 # Video files a recorder might produce. NVIDIA, AMD and Outplayed write .mp4;
@@ -40,7 +40,7 @@ def _ffmpeg_dirs() -> list[str]:
     return dirs
 
 
-@lru_cache(maxsize=None)
+@cache
 def tool(name: str) -> str:
     """Path to ffmpeg/ffprobe: $FFMPEG_DIR, then PATH, then common install folders."""
     exe = name + (".exe" if os.name == "nt" else "")
@@ -221,7 +221,7 @@ def capabilities(refresh: bool = False) -> dict:
     """What the renderer can use here, probed once and cached in home():
     {"ffmpeg": path, "encoders": [...working, best first], "encoder": best,
      "placebo": bool, "zscale": bool, "tonemap": "placebo"|"zscale"|None, "font": path}"""
-    from .render import ENCODERS      # the options to test with live with the renderer
+    from .render import ENCODERS  # the options to test with live with the renderer
     cache = home() / "capabilities.json"
     ff = tool("ffmpeg")
     key = f"{ff}|{os.path.getmtime(ff):.0f}"

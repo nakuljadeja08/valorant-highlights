@@ -124,7 +124,7 @@ def _runs(mask, gap=0):
     if gap:
         m = cv2.morphologyEx(m[None], cv2.MORPH_CLOSE, np.ones((1, gap), np.uint8))[0]
     d = np.diff(np.concatenate([[0], m, [0]]).astype(int))
-    return list(zip(np.nonzero(d == 1)[0].tolist(), np.nonzero(d == -1)[0].tolist()))
+    return list(zip(np.nonzero(d == 1)[0].tolist(), np.nonzero(d == -1)[0].tolist(), strict=True))
 
 
 # --- layout -----------------------------------------------------------------
@@ -610,7 +610,7 @@ def label_all(out: Path, sheets: bool) -> dict:
     for kind, items in unknown.items():
         ids = cluster([v for _, v, _ in items], MATCH[kind])
         groups = defaultdict(list)
-        for (key, v, img), i in zip(items, ids):
+        for (key, v, img), i in zip(items, ids, strict=True):
             groups[i].append((key, v, img))
         d = new / kind
         d.mkdir(parents=True, exist_ok=True)
