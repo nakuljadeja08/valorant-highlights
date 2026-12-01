@@ -46,8 +46,17 @@ def label_dirs() -> list[Path]:
     return [LABELS, home() / "labels"]
 
 
-KINDS = ("weapon", "agent", "icon")
+KINDS = ("weapon", "agent", "icon", "ability")
 ICON_NAMES = ("headshot", "wallbang")   # the only icons elements() sets aside
+ABILITY_OWNERS = "agents.json"          # in labels/ability/: {ability: agent}
+
+
+def ability_owners() -> dict[str, str]:
+    """Which agent each shipped ability belongs to."""
+    try:
+        return json.loads((LABELS / "ability" / ABILITY_OWNERS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
 NAME_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -'")
 
 
@@ -75,8 +84,11 @@ def check_name(kind: str, name: str) -> str:
 
 
 def save_user_example(kind: str, name: str, crop_png: Path) -> Path:
-    """Copy an unnamed crop into your labels folder as an example of NAME."""
+    """Copy an unnamed crop into your labels folder as an example of NAME.
+    A weapon-slot crop named after an ability is saved as that ability."""
     name = check_name(kind, name)
+    if kind == "weapon" and name in ability_owners():
+        kind = "ability"
     d = home() / "labels" / kind
     d.mkdir(parents=True, exist_ok=True)
     n = 1
@@ -331,7 +343,25 @@ def agent_vec(img):
                               cv2.COLOR_BGR2LAB))
 
 
-VEC = {"weapon": weapon_vec, "icon": icon_vec, "agent": agent_vec}
+ABILITY_SIZE = 32
+ABILITY_LIGHT = 140    # brighter than both row colours in every channel
+
+
+def ability_vec(img):
+    """An ability icon by brightness, not a white mask: in the feed it's drawn
+    fainter than a gun, and a mask keeps only part of it. The darkest of the
+    three channels is high only where the icon is white (teal and red each
+    have one dark channel); trimmed to the icon, then resized square. On 334
+    real rows: 0.67-0.89 for the 4 ability kills against the right ability, at
+    most 0.43 for gun crops against their own agent's abilities."""
+    g = img.min(axis=2).astype(np.float32)
+    ys, xs = np.nonzero(g >= ABILITY_LIGHT)
+    if len(xs):
+        g = g[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    return _unit(cv2.resize(g, (ABILITY_SIZE, ABILITY_SIZE), interpolation=cv2.INTER_AREA))
+
+
+VEC = {"weapon": weapon_vec, "icon": icon_vec, "agent": agent_vec, "ability": ability_vec}
 
 
 ROW_TEAL = (150, 170, 90)      # BGR: the row's colour behind the weapon
@@ -383,7 +413,9 @@ def elements(row, lay: Layout, icons_ex=None) -> dict:
                 break
         mods.insert(0, (name, img))
         blobs.pop()
-    out = {"weapon": _weapon_crop(row, blobs[-1]) if blobs else None, "icons": mods, "agent": None}
+    out = {"weapon": _weapon_crop(row, blobs[-1]) if blobs else None, "icons": mods, "agent": None,
+           # as on screen, for ability icons, which are fainter than a gun
+           "weapon_raw": crop(row, blobs[-1], 2) if blobs else None}
     if lay.x0 + PORTRAIT_W <= row.shape[1]:
         out["agent"] = row[2:50, lay.x0:lay.x0 + PORTRAIT_W]
     return out
@@ -391,7 +423,7 @@ def elements(row, lay: Layout, icons_ex=None) -> dict:
 
 # --- naming by example -------------------------------------------------------
 
-MATCH = {"weapon": 0.80, "icon": 0.80, "agent": 0.75}
+MATCH = {"weapon": 0.80, "icon": 0.80, "agent": 0.75, "ability": 0.60}
 
 
 def load_examples() -> dict:
@@ -446,6 +478,20 @@ def sheet(crops: list, path: Path, cols: int = 8, title: list | None = None):
     cv2.imwrite(str(path), grid)
 
 
+def ability(crop_raw, agent: str | None, examples: list, owners: dict[str, str]) -> str | None:
+    """Name the ability in a weapon slot no weapon matched, or None.
+
+    Only your own agent's abilities are tried: against every agent's, gun
+    crops scored as high as real ability kills (0.67), against their own
+    agent's at most 0.43. So with your agent unknown, nothing is named. Your
+    own examples of an ability not in the shipped list are tried for any agent."""
+    if crop_raw is None or not agent:
+        return None
+    mine = [(n, v) for n, v in examples if owners.get(n, agent) == agent]
+    name, s = nearest(ability_vec(crop_raw), mine)
+    return name if s >= MATCH["ability"] else None
+
+
 # --- main --------------------------------------------------------------------
 
 def label_all(out: Path, sheets: bool) -> dict:
@@ -455,6 +501,7 @@ def label_all(out: Path, sheets: bool) -> dict:
         print("badge templates:", make_badge_templates(rows))
         templates = _badge_templates()
     examples = load_examples()
+    owners = ability_owners()
     labels, unknown = {}, defaultdict(list)       # kind -> [(key, vec, crop)]
     by_label = defaultdict(list)                  # (kind, name) -> [(key, crop)]
     for p in rows:
@@ -462,8 +509,9 @@ def label_all(out: Path, sheets: bool) -> dict:
         lay = layout(row)
         el = elements(row, lay, examples["icon"])
         b, _ = badge(row, lay.x0, templates)
-        rec = {"badge": b, "weapon": None, "agent": None, "headshot": False, "wallbang": False}
-        for kind in ("weapon", "agent"):
+        rec = {"badge": b, "weapon": None, "agent": None, "headshot": False, "wallbang": False,
+               "ability": False}
+        for kind in ("agent", "weapon"):      # the agent first: abilities depend on it
             if el[kind] is None:
                 continue
             v = VEC[kind](el[kind])
@@ -471,6 +519,11 @@ def label_all(out: Path, sheets: bool) -> dict:
             if s >= MATCH[kind]:
                 rec[kind] = name
                 by_label[(kind, name)].append((p.stem, el[kind]))
+            elif kind == "weapon" and (ab := ability(el["weapon_raw"], rec["agent"], examples["ability"], owners)):
+                # an ability kill: the ability's icon is in the weapon's place.
+                # Filters and titles read "weapon", so it goes there too.
+                rec["weapon"], rec["ability"] = ab, True
+                by_label[("ability", ab)].append((p.stem, el["weapon_raw"]))
             else:
                 unknown[kind].append((p.stem, v, el[kind]))
         for name, img in el["icons"]:

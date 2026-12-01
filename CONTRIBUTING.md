@@ -53,5 +53,6 @@ clips you checked.
 
 This downloads the kill-feed art from valorant-api.com (an unofficial community
 API, no key needed) and writes `flashbacks/assets/labels/<kind>/<Name>__art.png`
-for every agent and weapon. With `--check out`, it also compares them with the
+for every agent, weapon and ability, plus `ability/agents.json` (which agent
+each ability belongs to). With `--check out`, it also compares them with the
 real examples on your own `out/rows`. Commit the new `__art.png` files.

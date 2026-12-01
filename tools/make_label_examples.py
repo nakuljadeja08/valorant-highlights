@@ -7,7 +7,8 @@ result, and commit the new flashbacks/assets/labels/<kind>/<Name>__art.png files
     python tools/make_label_examples.py --check out     # also: how well they name out/rows
 
 Art comes from valorant-api.com, an unofficial community API (no key):
-each agent's `killfeedPortrait` and each weapon's `killStreamIcon`. It is
+each agent's `killfeedPortrait` and abilities' `displayIcon`, and each weapon's
+`killStreamIcon`. It is
 downloaded once into --cache (default ~/.flashbacks/art). The art is Riot's;
 Flashbacks ships only these small kill-feed-sized crops, as a free fan project.
 
@@ -18,6 +19,10 @@ How the art maps onto a real kill-feed row was measured on 334 real rows:
   real examples (once two real examples misnamed Breach as Brimstone were fixed).
 - weapon: the icon is mirrored (the art faces left, the feed right), trimmed
   and scaled by 0.44, white over the row's colour.
+- ability: each agent's ability `displayIcon`, as drawn, 24 px tall over the
+  row's colour, plus ability/agents.json (which agent each ability is). On the
+  4 ability kills among those rows, it scored 0.67-0.89 against the right
+  ability; gun crops scored at most 0.43 against their own agent's abilities.
 """
 import argparse
 import json
@@ -39,6 +44,7 @@ AGENT_H, AGENT_X, AGENT_Y = 47, 1, 2         # placement in the 48 x 60 portrait
 AGENT_BG = (60, 220, 200)                    # BGR: the outline's yellow-green
 WEAPON_SCALE = 0.44
 WEAPON_BG = (150, 170, 90)                   # BGR: the row's teal-green behind the icon
+ABILITY_H = 24                               # an ability icon's height in the feed
 
 
 # --- download ------------------------------------------------------------------
@@ -53,25 +59,41 @@ def safe(name: str) -> str:
     return "".join(c for c in name if c.isalnum() or c in "-_ ").strip()
 
 
-def fetch(cache: Path, refresh: bool = False) -> dict[str, dict[str, Path]]:
-    """Download the art (once) -> {"agent": {Name: png}, "weapon": {Name: png}}."""
-    out = {"agent": {}, "weapon": {}}
+def ability_name(name: str) -> str:
+    """An ability's display name as a label name: 'FLASH/drive' -> 'FLASH-drive'
+    (apostrophes stay: "Hunter's Fury")."""
+    return name.replace("/", "-").strip()
+
+
+def fetch(cache: Path, refresh: bool = False) -> tuple[dict[str, dict[str, Path]], dict[str, str]]:
+    """Download the art (once) -> ({"agent"|"weapon"|"ability": {Name: png}},
+    {ability: agent})."""
+    out, owner = {"agent": {}, "weapon": {}, "ability": {}}, {}
+
+    def png(path: Path, url: str) -> Path:
+        if refresh or not path.exists():
+            path.write_bytes(_get(url))
+        return path
+
     for kind, url, field in (("agent", f"{API}/agents?isPlayableCharacter=true", "killfeedPortrait"),
                              ("weapon", f"{API}/weapons", "killStreamIcon")):
-        d = cache / kind
-        d.mkdir(parents=True, exist_ok=True)
+        (cache / kind).mkdir(parents=True, exist_ok=True)
         index = cache / f"{kind}s.json"
         if refresh or not index.exists():
             index.write_bytes(_get(url))
         for item in json.loads(index.read_text(encoding="utf-8"))["data"]:
-            if not item.get(field):
-                continue
             name = safe(item["displayName"])
-            png = d / f"{name}.png"
-            if refresh or not png.exists():
-                png.write_bytes(_get(item[field]))
-            out[kind][name] = png
-    return out
+            if item.get(field):
+                out[kind][name] = png(cache / kind / f"{name}.png", item[field])
+            # an agent's abilities: the icon the kill feed shows for an ability kill
+            for ab in item.get("abilities", []) if kind == "agent" else []:
+                if ab.get("displayIcon") and ab.get("slot") != "Passive":
+                    (cache / "ability").mkdir(exist_ok=True)
+                    a = ability_name(ab["displayName"])
+                    out["ability"][a] = png(cache / "ability" / f"{name}__{ab['slot']}__{a}.png",
+                                            ab["displayIcon"])
+                    owner[a] = name
+    return out, owner
 
 
 # --- art -> example crops ------------------------------------------------------------
@@ -107,17 +129,36 @@ def weapon_example(art: np.ndarray) -> np.ndarray:
     return cv2.copyMakeBorder(img, 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=WEAPON_BG)
 
 
-MAKE = {"agent": agent_example, "weapon": weapon_example}
+def ability_example(art: np.ndarray) -> np.ndarray:
+    """An ability icon as the kill feed shows it in the weapon's place: white,
+    as drawn (not mirrored), ABILITY_H tall, over the row's colour."""
+    ys, xs = np.nonzero(art[:, :, 3] > 40)
+    art = art[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    img = _over(art, WEAPON_BG)
+    w = max(1, round(art.shape[1] * ABILITY_H / art.shape[0]))
+    img = cv2.resize(img, (w, ABILITY_H), interpolation=cv2.INTER_AREA).astype(np.uint8)
+    return cv2.copyMakeBorder(img, 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=WEAPON_BG)
 
 
-def make(art: dict[str, dict[str, Path]], dest: Path) -> dict[str, list[str]]:
+MAKE = {"agent": agent_example, "weapon": weapon_example, "ability": ability_example}
+CHECKED = ("agent", "weapon")    # kinds --check compares with real examples
+
+
+def make(art: dict[str, dict[str, Path]], dest: Path, owner: dict[str, str] | None = None) -> dict[str, list[str]]:
     written = {}
     for kind, items in art.items():
         (dest / kind).mkdir(parents=True, exist_ok=True)
         for name, png in sorted(items.items()):
             ex = MAKE[kind](cv2.imread(str(png), cv2.IMREAD_UNCHANGED))
-            cv2.imwrite(str(dest / kind / f"{name}__art.png"), ex)
+            # imwrite can't take non-ASCII paths on Windows; encode, then write
+            ok, buf = cv2.imencode(".png", ex)
+            (dest / kind / f"{name}__art.png").write_bytes(buf.tobytes())
             written.setdefault(kind, []).append(name)
+    if owner:
+        # which agent each ability belongs to: an ability kill is only named
+        # from your own agent's abilities
+        (dest / "ability" / L.ABILITY_OWNERS).write_text(
+            json.dumps(dict(sorted(owner.items())), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     return written
 
 
@@ -128,11 +169,11 @@ def check(out: Path, dest: Path) -> dict:
     art ones, and with the art examples only. Prints where they differ."""
     icons = L.load_examples()["icon"]
     by_kind = {k: [(p.stem.split("__")[0], L.VEC[k](cv2.imread(str(p))))
-                   for p in sorted((dest / k).glob("*__art.png"))] for k in MAKE}
+                   for p in sorted((dest / k).glob("*__art.png"))] for k in CHECKED}
     real = {k: [(p.stem.split("__")[0], L.VEC[k](cv2.imread(str(p))))
-                for p in sorted((L.LABELS / k).glob("*.png")) if not p.stem.endswith("__art")] for k in MAKE}
+                for p in sorted((L.LABELS / k).glob("*.png")) if not p.stem.endswith("__art")] for k in CHECKED}
     report = {}
-    for kind in MAKE:
+    for kind in CHECKED:
         agree, differ, gained, lost, diffs = 0, 0, 0, 0, {}
         for p in sorted((out / "rows").glob("*.png")):
             row = cv2.imread(str(p))
@@ -174,8 +215,8 @@ def main():
     ap.add_argument("--refresh", action="store_true", help="download the art again")
     ap.add_argument("--check", type=Path, metavar="OUT", help="compare with real examples on OUT/rows")
     a = ap.parse_args()
-    art = fetch(a.cache, a.refresh)
-    written = make(art, a.dest)
+    art, owner = fetch(a.cache, a.refresh)
+    written = make(art, a.dest, owner)
     for kind, names in written.items():
         print(f"{len(names)} {kind}s -> {a.dest / kind}: {', '.join(names)}")
     if a.check:

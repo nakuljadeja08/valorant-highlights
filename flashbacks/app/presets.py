@@ -24,7 +24,7 @@ PRESETS = [
               "outro": "Thanks for watching"},
      "fields": ["min_kills", "length", "order", "slowmo"]},
     {"id": "weapon", "name": "One weapon",
-     "blurb": "Every kill with one weapon: Sheriff only, Operator only...",
+     "blurb": "Every kill with one weapon or ability: Sheriff only, Operator only, Showstopper...",
      "spec": {"pick": {"weapon": "", "length": "3m"}, "title": "", "outro": "Thanks for watching"},
      "fields": ["weapon", "length", "order", "slowmo"]},
     {"id": "agent", "name": "One agent",
