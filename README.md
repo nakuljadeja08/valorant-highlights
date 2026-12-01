@@ -8,6 +8,10 @@ them into videos: a best-of, aces only, one weapon or one agent, a session recap
 or a pack of vertical Shorts. Everything runs on your own computer, and the
 videos use the game's own audio.
 
+![The Create page: pick a style, adjust it, and see which plays it takes](docs/images/create.png)
+
+<sub>The Create page, on a made-up demo project (`tools/demo_home.py`).</sub>
+
 > Flashbacks is a free fan project. It isn't endorsed by Riot Games and doesn't
 > reflect the views or opinions of Riot Games or anyone officially involved in
 > producing or managing Riot Games properties. Riot Games, VALORANT, and all
