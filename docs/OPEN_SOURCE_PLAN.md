@@ -70,6 +70,18 @@ with notes where things changed.
       checked too. It installs from a .zip, so git isn't needed
 - [ ] Make the repository public: the one-line install (and its .zip) only
       works for others once it is
+  - [x] Checked all 52 commits on every branch (2026-12-01): no footage, music,
+        secrets, keys or large files were ever committed; every image is
+        official art or a kill-feed glyph. Other players' in-game names quoted
+        in `docs/history-montage-plan.md` are replaced with `<player>`, and
+        `.claude/` is ignored
+  - [ ] Decide on what older commits still show: the author email on every
+        commit, a `C:\Users\<you>` path in old command examples, those player
+        names, and a song's file name in an old `montages.toml`. Keeping it
+        needs no work; removing it means rewriting history into a new
+        repository (GitHub keeps old pull requests' commits reachable here)
+  - [ ] Delete the merged feature branches
+  - [ ] Commit with GitHub's no-reply address from now on
 - [ ] A PyInstaller bundle (left out for now: size and ffmpeg licensing)
 - [ ] Publish to PyPI (the name needs checking first)
 

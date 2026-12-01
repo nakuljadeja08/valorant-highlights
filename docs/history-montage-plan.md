@@ -104,11 +104,11 @@ As built:
 
 First storyboard check (pre-chevron run, top 20), now resolved: the ranking, segment times and row strips all looked right, except:
 - **#1 `2025.04.29 - 17.09.44` @80.00 is a false 5K (really 2K).** Three of its
-  rows are teammates' kills ("Clove → Omen", "KAALU → Sova", "Clove → Jett")
+  rows are teammates' kills ("Clove → Omen", "<player> → Sova", "Clove → Jett")
   counted because an orange wall behind the see-through feed passed the
   outline test. The outline hue in the saved rows doesn't separate them (20–22,
   same as many real rows), so this needed a detector fix (below), not an M1 filter. Fixed.
-- #4 (Packet Loss clip) still held one duplicate (23.0 / 24.25 "IV → Ankan":
+- #4 (Packet Loss clip) still held one duplicate (23.0 / 24.25 "IV → <player>":
   the overlay covers the name). Now dropped by M2's repeated-badge rule.
 - #6 shows the same row twice: two kills first seen at 26.0 s share one saved
   row image (the known `out/rows/` filename clash). Both kills are real.
@@ -123,7 +123,7 @@ pre-chevron run (332/334 real rows ≥ 8 px out, 7/8 fakes ≤ 0). Full rerun ag
 (pre-chevron, 347 kills) → **338 kills**:
 - removed all **8 teammate rows** seen: 3 in the false 5K (`2025.04.29 17.09.44`),
   Raze (`2025.04.14` @68), Jett (`2025.06.07` @0.25), 3 × D34D (`2025.06.09 03.28.55`);
-- lost **1 real kill**: "Me → WIZARD" (`2025.04.14 02.02.12` @71.25), on a
+- lost **1 real kill**: "Me → <player>" (`2025.04.14 02.02.12` @71.25), on a
   background that is yellow over the whole crop, so no outline can be seen;
 - one kill found 1.25 s later ("IV → Sova", `2025.04.14` 85.5 → 86.75).
 The new storyboard's top 20 hold only your own rows. `out-v2/` keeps the
