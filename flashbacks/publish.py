@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .media import ffmpeg_path, tool
-from .render import CARD_S, FADE_S, SLOW, font, slow_window
+from .render import CARD_S, font, play_length, slow_of, slow_windows, transition_of
 
 CHAPTER_MIN_S = 10       # YouTube ignores chapters shorter than this...
 CHAPTERS_MIN = 3         # ...and chapter lists with fewer than this
@@ -61,20 +61,14 @@ def describe(play: dict) -> str:
     return " · ".join(parts)
 
 
-def play_length(play: dict, slowmo: bool) -> float:
-    """The play's length in the render (render.footage adds the slowed part)."""
-    win = slow_window(play) if slowmo else None
-    return play["end"] - play["start"] + ((SLOW - 1) * (win[1] - win[0]) if win else 0.0)
-
-
 def timeline(doc: dict) -> list[tuple[float, dict | None]]:
     """(start time in the render, play or None for a card) for each item."""
-    slowmo = doc.get("slowmo", True)
+    slow, overlap = slow_of(doc), transition_of(doc)[1]
     items = ([None] if doc.get("title") else []) + doc["plays"] + ([None] if doc.get("outro") else [])
     out, t = [], 0.0
     for it in items:
         out.append((t, it))
-        t += (CARD_S if it is None else play_length(it, slowmo)) - FADE_S
+        t += (CARD_S if it is None else play_length(it, slow)) - overlap
     return out
 
 
@@ -89,7 +83,8 @@ def chapters(doc: dict, total: float) -> list[str]:
     marks = [(t, it) for t, it in timeline(doc) if it is not None]
     if not marks:
         return []
-    starts = [0.0] + [t + FADE_S / 2 for t, _ in marks[1:]]   # cut at mid-crossfade
+    half = transition_of(doc)[1] / 2
+    starts = [0.0] + [t + half for t, _ in marks[1:]]   # cut at mid-transition
     chs: list[list] = []                       # [start, label, plays folded in]
     for s, (_, play) in zip(starts, marks, strict=True):
         if chs and s - chs[-1][0] < CHAPTER_MIN_S:   # the open chapter is too short yet
@@ -136,9 +131,15 @@ def thumbnail(doc: dict, video: Path, dest: Path, taken: set[str]) -> str:
     plays = sorted(((t, p) for t, p in timeline(doc) if p is not None),
                    key=lambda tp: -tp[1]["score"])
     best_t, best = next(((t, p) for t, p in plays if p["id"] not in taken), plays[0])
-    win = slow_window(best) if doc.get("slowmo", True) else None
+    slow = slow_of(doc)
+    wins = slow_windows(best, slow)
     k = best["kills"][-1] - best["start"]
-    at = best_t + (win[0] + (win[1] - win[0]) * SLOW / 4 if win else max(0.0, k - 0.6))
+    if wins:      # in the last slowed part: earlier parts are longer once slowed
+        a, b = wins[-1]
+        before = sum(y - x for x, y in wins[:-1]) * (slow[1] - 1)
+        at = best_t + a + before + (b - a) * slow[1] / 4
+    else:
+        at = best_t + max(0.0, k - 0.6)
     big, small = dest.parent / "thumb-big.txt", dest.parent / "thumb-small.txt"
     big.write_text(headline(best).upper(), encoding="utf-8")
     small.write_text(doc.get("title") or doc["name"], encoding="utf-8")

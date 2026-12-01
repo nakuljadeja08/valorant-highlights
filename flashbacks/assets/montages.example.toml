@@ -8,6 +8,7 @@
 # pick: every key narrows the pool (AND); then the best plays by score are kept
 #   top       = 20             at most this many plays
 #   length    = "3m30s"        best plays, by score, until the next would not fit
+#                              (footage at real speed: slow-mo makes the video longer)
 #   min_kills / max_kills      kills in the play (a burst <= 6 s apart)
 #   min_badge = 4              play reaches the round's IV (4th kill) or V (ace)
 #   min_score = 6.0
@@ -22,7 +23,11 @@
 #   title     = "Best Of"      opening card; subtitle defaults to "N plays · K kills"
 #   subtitle  = ""             ("" for none)
 #   outro     = "..."          closing card
-#   slowmo    = false          turn off the 2x slow-mo on each play's last kill
+#   slowmo    = false          no slow-mo (default true: each play's last kill is slowed)
+#   slowmo    = "every"        slow every kill, not just the last
+#   slowmo_speed = 3           2 (half speed, default), 3 (a third) or 4 (a quarter)
+#   transition = "cut"         between plays: "fade" (crossfade, default), "cut",
+#                              "black" (dip to black), "flash" (white), "slide", "zoom"
 #   aspect    = "9:16"         one vertical Short per play instead of one video
 #   height    = 1440           720, 1080 (default), 1440 or 2160
 # Audio is the game's own, loudness-normalized for YouTube.
@@ -41,6 +46,14 @@ name   = "slowmo-finishers"        # the same, with each play's last kill at hal
 pick   = { length = "3m" }
 title  = "Highlights"
 outro  = "Thanks for watching"
+
+[[montage]]
+name         = "hard-cuts"         # 2+ kill plays, hard cuts, every kill at a third speed
+pick         = { length = "2m", min_kills = 2 }
+slowmo       = "every"
+slowmo_speed = 3
+transition   = "cut"
+title        = "Highlights"
 
 [[montage]]
 name   = "aces-and-4ks"            # rounds you took 4 or 5 kills in, from 2+ kill bursts

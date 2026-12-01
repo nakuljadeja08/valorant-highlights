@@ -94,10 +94,10 @@ computer). Then:
    them in groups, each with the kill-feed rows it came from. Type a name once
    for each group, then press Apply. The names are saved on your computer and
    used for every project.
-6. **Create**: pick a style (Highlights, Slow-mo finisher, Aces & 4Ks,
+6. **Create**: pick a style (Highlights, Slow-mo finisher, Hard cuts, Aces & 4Ks,
    Headshots only, One weapon, Kills on one agent, One agent, Session recap,
-   Shorts pack), adjust
-   it, check which plays it picks, and render.
+   Shorts pack), adjust it (slow-mo, its speed, the transition between plays),
+   check which plays it picks, and render.
 7. **Videos**: watch the result, or open its folder.
 
 Projects and settings are kept in `~/.flashbacks/` (set `FLASHBACKS_HOME` to
@@ -137,6 +137,9 @@ every option:
 
 - **Highlights**: your best plays up to a length, crossfaded.
 - **Slow-mo finishers**: each play's last kill at half speed (on by default; `slowmo = false` turns it off).
+  `slowmo = "every"` slows every kill, and `slowmo_speed = 3` or `4` slows to a third or a quarter.
+- **Transitions**: `transition = "fade"` (crossfade, the default), `"cut"`, `"black"`,
+  `"flash"`, `"slide"` or `"zoom"` between plays and cards.
 - **Aces & 4Ks**: `pick = { min_badge = 4 }`.
 - **One weapon / one agent**: `pick = { weapon = "Sheriff" }`, `pick = { agent = "Jett" }`.
   An ability works as a weapon: `pick = { weapon = "Hunter's Fury" }`.

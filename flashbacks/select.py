@@ -16,12 +16,14 @@ from pathlib import Path
 
 from .media import clip_date
 from .plays import storyboard
+from .render import SLOW_SPEEDS, SLOWMO, TRANSITIONS
 
 ORDERS = ("build", "score", "date")
 PICK_KEYS = {"top", "length", "min_kills", "max_kills", "min_badge", "min_score",
              "weapon", "agent", "victim", "headshots", "from", "to"}
 # Everything else a [[montage]] may set, and what select passes on to render.
-RENDER_KEYS = {"aspect", "credit", "music", "slowmo", "title", "subtitle", "outro", "height"}
+RENDER_KEYS = {"aspect", "credit", "music", "slowmo", "slowmo_speed", "transition", "title",
+               "subtitle", "outro", "height"}
 MONTAGE_KEYS = {"name", "pick", "order"} | RENDER_KEYS
 EXAMPLE_CONFIG = Path(__file__).parent / "assets" / "montages.example.toml"
 
@@ -50,6 +52,12 @@ def validate(m: dict) -> dict:
         raise ValueError(f"montage {name!r}: aspect must be \"16:9\" or \"9:16\"")
     if "height" in m and m["height"] not in (720, 1080, 1440, 2160):
         raise ValueError(f"montage {name!r}: height must be 720, 1080, 1440 or 2160")
+    if m.get("slowmo", True) not in SLOWMO:
+        raise ValueError(f"montage {name!r}: slowmo must be true, false, \"last\" or \"every\"")
+    if "slowmo_speed" in m and m["slowmo_speed"] not in SLOW_SPEEDS:
+        raise ValueError(f"montage {name!r}: slowmo_speed must be 2, 3 or 4 (half, a third, a quarter)")
+    if m.get("transition", "fade") not in TRANSITIONS:
+        raise ValueError(f"montage {name!r}: transition must be one of {sorted(TRANSITIONS)}")
     return m
 
 
