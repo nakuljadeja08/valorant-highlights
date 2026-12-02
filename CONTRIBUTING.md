@@ -75,8 +75,16 @@ $env:FLASHBACKS_HOME = "$env:TEMP\fb-demo"; .venv\Scripts\flashbacks --no-browse
 
 The README's `docs/images/create.png` is http://localhost:8767/#/p/ranked-season/create
 at 1280 px wide, cut off above the play thumbnails (the demo has no clips, so
-they are empty). The home page shows your ffmpeg path, which can include your
-user name.
+they are empty). Retake it whenever the homepage's look changes. Headless Edge
+(or Chrome) takes it at that width, with the fonts loaded:
+
+```powershell
+& "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" --headless=new --hide-scrollbars --window-size=1280,1000 --virtual-time-budget=5000 --screenshot="$env:TEMP\create.png" "http://localhost:8767/#/p/ranked-season/create"
+```
+
+then crop it to the top 842 px, above the thumbnails.
+
+The home page shows your ffmpeg path, which can include your user name.
 
 ## When a new agent or weapon comes out
 
