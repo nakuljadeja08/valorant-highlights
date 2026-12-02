@@ -211,7 +211,7 @@ A longer write-up is in [docs/how-it-works.md](docs/how-it-works.md).
 
 16:9 and 16:10 at 1080p and up, 4K, ultrawide (VALORANT's black bars are cut
 off), native 4:3, SDR and HDR: 26/26 kills found on 7 clips checked by hand, and
-0 false kills. 720p and heavily compressed clips miss kills; colorblind modes
+0 false kills. 720p clips miss about half the kills; colorblind modes
 are untested. The details, and how they were checked, are in
 [docs/compatibility.md](docs/compatibility.md). If detection misses kills on
 your setup, please open an issue (see [CONTRIBUTING.md](CONTRIBUTING.md)).
