@@ -190,8 +190,9 @@ async function homeView() {
     ${raw(projects.length ? `<div class="grid cols-2">${projects.map((p) => html`
       <a class="card click" href="#/p/${p.id}/${p.plays ? "plays" : "clips"}">
         <h3>${p.name}</h3>
-        <p class="small muted" style="word-break:break-all">${p.folder}</p>
-        <p class="small">${p.plays ? `${p.plays} plays · ${p.kills} kills` : "not analyzed yet"}${p.renders ? ` · ${p.renders} videos` : ""}</p>
+        <p class="small muted" style="word-break:anywhere">${p.folder}</p>
+        ${raw(p.plays ? html`<div class="score"><span><b>${p.plays}</b><i>Plays</i></span><span><b>${p.kills}</b><i>Kills</i></span><span><b>${p.renders || 0}</b><i>Videos</i></span></div>`
+          : html`<div class="score"><span><b>—</b><i>Not analyzed</i></span></div>`)}
       </a>`).join("")}</div>` : `<div class="card empty">No projects yet.</div>`)}`;
 
   $("#pick").onclick = async () => {
@@ -404,7 +405,7 @@ function playCard(pid, x, actions = true) {
     <div class="play ${x.vetoed ? "vetoed" : ""}">
       <button class="thumb" data-preview="${x.id}" aria-label="Play this clip"><img loading="lazy" alt="" src="/api/projects/${enc(pid)}/thumb?play=${enc(x.id)}"></button>
       <div class="meta">
-        <div class="row spread"><span class="big">${kills}K${raw(x.badge ? `<span class="badge">${BADGES[x.badge]}</span>` : "")}</span><span class="small muted">score ${x.score.toFixed(1)}</span></div>
+        <div class="row spread"><span class="big">${kills}K${raw(BADGES[x.badge] ? `<span class="badge">${BADGES[x.badge]}</span>` : "")}</span><span class="small muted">score ${x.score.toFixed(1)}</span></div>
         <div class="small">${bits || "\u00a0"}</div>
         <div class="row spread small muted"><span>${fmtDate(x.date)} · ${fmtDur(x.end - x.start)}</span>
         ${raw(actions ? `<button class="small" data-veto="${esc(x.id)}">${x.vetoed ? "Put back" : "Leave out"}</button>` : "")}</div>
