@@ -44,7 +44,10 @@ with notes where things changed.
       HDR, encoders, clip names, from real clips and copies of them in other
       shapes. Ultrawide (21:9, 32:9) now works: the black bars are cut off
 - [ ] Colorblind modes and 5:4: no footage yet to measure them
-- [ ] 720p and low-bitrate clips miss about half the kills
+- [x] Low-bitrate clips: 6/11 → 10/11 kills on a 3 Mbit/s copy (outline lines
+      that fade get a second look; a fingerprint no longer drifts while rows
+      scroll, which also removes some double-counted kills)
+- [ ] 720p still misses about half the kills (6/11)
 - [ ] A public validation set
 
 **Phase 2: local homepage** (done, PRs #8 and #12)

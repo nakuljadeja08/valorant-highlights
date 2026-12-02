@@ -10,8 +10,9 @@ to add a row.
 - **Works:** 16:9 and 16:10 at 1080p and up, 4K, ultrawide screens (VALORANT's
   black bars are cut off), native 4:3, 30 to ~120 fps, SDR and HDR, any
   in-game name.
-- **Works less well:** 720p and heavily compressed recordings miss kills; 4:3
-  stretched to fill a 16:9 recording misses some.
+- **Works less well:** 720p misses about half the kills and adds a few false
+  ones; heavily compressed recordings and 4:3 stretched to fill a 16:9
+  recording miss some.
 - **Untested:** colorblind modes, other game languages, AMD and Apple
   encoders, macOS.
 
@@ -23,7 +24,9 @@ Record at 1080p or more with your recorder's normal (high-quality) settings.
    1920×1080, 2560×1440, 1920×1200 and 2560×1600, SDR and HDR10, recorded at
    about 120 fps. 26/26 kills found on 7 clips checked by hand, 0 false kills;
    the labels (weapon, agent, victim) on 334 kill-feed rows are checked against
-   named examples.
+   named examples. A spread of 40 clips from the same library is run before
+   and after each change to detection, and every kill that differs is looked
+   at.
 2. **Copies of real clips in other shapes** (2026-12-01). Two plays with 11
    known kills (from the full original recordings) were cut out and re-made the
    way other setups would record them, then detected again. A kill counts as
@@ -31,18 +34,18 @@ Record at 1080p or more with your recorder's normal (high-quality) settings.
    duplicate or a late, second read).
 
 The copies are re-encoded once more than a real recording would be, so they
-are a little harsher: even a copy at the original size finds 10/11.
+are a little harsher than real recordings.
 
-| Setup | Size | Found | Extra |
-|---|---|---|---|
-| Original size, re-encoded | 2560×1440 | 10/11 | 2 |
-| 4K | 3840×2160 | 10/11 | 1 |
-| 30 fps | 2560×1440 | 11/11 | 1 |
-| Native 4:3 | 1920×1440 | 9/11 | 4 |
-| 4:3 stretched to 16:9 (display capture) | 2560×1440 | 9/11 | 0 |
-| Shrunk to 1080p | 1920×1080 | 8/11 | 2 |
-| Shrunk to 720p | 1280×720 | 5/11 | 1 |
-| 3 Mbit/s | 2560×1440 | 6/11 | 2 |
+| Setup | Size | Found | Extra | Before the small-clip fix |
+|---|---|---|---|---|
+| Original size, re-encoded | 2560×1440 | 11/11 | 0 | 10/11, 2 extra |
+| 4K | 3840×2160 | 10/11 | 0 | 10/11, 1 extra |
+| 30 fps | 2560×1440 | 10/11 | 1 | 11/11, 1 extra |
+| Native 4:3 | 1920×1440 | 10/11 | 0 | 9/11, 4 extra |
+| 4:3 stretched to 16:9 (display capture) | 2560×1440 | 9/11 | 0 | 9/11, 0 extra |
+| Shrunk to 1080p | 1920×1080 | 10/11 | 1 | 8/11, 2 extra |
+| Shrunk to 720p | 1280×720 | 6/11 | 3 | 5/11, 1 extra |
+| 3 Mbit/s | 2560×1440 | 10/11 | 3 | 6/11, 2 extra |
 
 Ultrawide copies (a 16:9 picture between black bars, as VALORANT draws on an
 ultrawide screen), on the 16:9 play's 5 kills:
@@ -51,7 +54,7 @@ ultrawide screen), on the 16:9 play's 5 kills:
 |---|---|---|
 | 21:9 | 3440×1440 | 5/5 |
 | 32:9 | 5120×1440 | 5/5 |
-| 21:9 | 2520×1080 | 3/5 (about the same as the 1080p copy) |
+| 21:9 | 2520×1080 | 5/5 |
 
 Before this check, ultrawide recordings found nothing: the kill feed was looked
 for at the frame's right edge, inside the black bar. Detection and rendering
@@ -71,15 +74,19 @@ game drawn at 4:3, recorded at 4:3) all line up.
   stretched game shows): the feed is drawn wider than the crop expects. It
   found 9/11 here; recording the game itself at 4:3 (game capture) is safer.
 - **5:4** and other shapes: untested.
-- **720p:** the outline that marks your rows is a pixel or two thick and fades
-  when shrunk; about half the kills were missed.
+- **720p:** the outline that marks your rows is a pixel or two thick. Shrunk,
+  it smears over several pixel rows with only part of it yellow on each, so a
+  row that isn't found as it is gets a second look with each line counted over
+  3 rows (`killfeed.lines_of`). That helps compression a lot more than 720p,
+  which still misses about half the kills: record at 1080p or more.
 
 ### Frame rate and quality
 
 Detection samples 4 frames a second, so 30, 60, 120 or variable frame rate
 all work. Compression matters more: at 3 Mbit/s (1440p) blocky artefacts
-broke rows up and about half the kills were missed. Recorders' default
-high-quality settings are far above that.
+break the outline up. With the second look described above, 10 of 11 kills
+are found, with a few false ones. Recorders' default high-quality settings are
+far above that.
 
 ### HDR
 

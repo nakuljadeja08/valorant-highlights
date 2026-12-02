@@ -33,7 +33,11 @@ CROP_W, CROP_H = 0.5333, 0.34   # of the screen height: the HUD scales with heig
 ROW_Y0, ROW_PITCH, ROW_H = 132, 54.5, 48
 N_SLOTS = 6
 SHIFTS = range(-5, 6)    # rows slide/scroll between slots: compare across small offsets
-MATCH = 0.80             # normalized correlation needed to call two rows the same
+MATCH = 0.75             # normalized correlation needed to call two rows the same
+                         # (a 720p or low-bitrate row varies more frame to frame)
+REFRESH = 0.90           # a match this close also updates the row's fingerprint:
+                         # a read mid-scroll scores ~0.78 and, kept, lets the
+                         # fingerprint drift until the same row looks new
 MEMORY_S = 4.0           # a row is on screen ~5 s and detection can drop out for a
                          # second or two; a revived victim's second death is told
                          # apart by slot (see detect), not by forgetting
@@ -46,14 +50,16 @@ RED_SAT, RED_HUE = 90, 12
 MIN_SIDE_PX = 40         # columns of a colour before a row "has" that side
 # Your own rows (kill or death) are outlined in yellow-green: a thin line along the
 # row's top and bottom edge. Loose enough to survive HDR tone-mapping; a line must
-# be >= EDGE_MIN_PX long (a yellow portrait like Killjoy's is a ~30 px blob) and
+# be >= EDGE_MIN_PX long (a yellow portrait like Killjoy's is a ~30 px blob; a
+# 720p line has only ~30 of its ~120 px yellow on any one row, see lines_of) and
 # clearly yellower than the row's inside (not a yellow wall behind).
 # Measured: real lines H 20-33, V 146-226; foliage V 121-136, a hillside H 37-42.
 EDGE_LO = np.array([18, 60, 145], np.uint8)
 EDGE_HI = np.array([40, 255, 255], np.uint8)
 EDGE_TOP, EDGE_BOT = (-1, 4), (-3, 2)   # where the lines sit vs. the slot's top/bottom y
-EDGE_MIN_PX = 80
+EDGE_MIN_PX = 60
 EDGE_CONTRAST = 1.8
+LINE_SPAN = 3            # rows an edge line is counted over (see lines_of)
 # Your kill rows end in a chevron at the left ("<" before your portrait): at the
 # row's middle the outline reaches further left than along its edges. A
 # teammate's see-through row over an orange wall blends to the same yellow-green
@@ -114,13 +120,35 @@ def _edge(yellow, y, inward):
     return xs.min(), xs.max()
 
 
-def kind(hsv, yellow, y0) -> str | None:
+def lines_of(yellow, span: int | None = None):
+    """yellow, each pixel also counting for the rows just above and below it
+    (span rows in all). The outline is 1-2 px thick at 1440p; a small (720p)
+    or blocky (low bitrate) clip smears it over 4-5 rows with only part of
+    it yellow on each, so a row-by-row count falls short of EDGE_MIN_PX."""
+    span = LINE_SPAN if span is None else span
+    out = yellow.copy()
+    for d in range(1, span // 2 + 1):
+        out[d:] |= yellow[:-d]
+        out[:-d] |= yellow[d:]
+    return out
+
+
+def kind(hsv, yellow, y0, lines=None) -> str | None:
     """"kill" / "death" if the row in slot y0 is yours, else None.
 
     Kill: outlined, teal (you) left of red (victim), outline at the left end.
     Death: outlined, red (killer) left of teal (you), outline at the right end.
+    lines: yellow as lines_of() gives it, tried for the edge lines when yellow
+    itself finds no row. Only as a fallback: spreading also pulls in the yellow
+    of the portrait and of rows stacked just above or below, which moves where
+    a line starts and so hides the chevron of a kill in a quick multi-kill.
     """
-    top, bot = _edge(yellow, y0, +1), _edge(yellow, y0 + ROW_H, -1)
+    k = _kind(hsv, yellow, y0, yellow)
+    return k if k or lines is None else _kind(hsv, yellow, y0, lines)
+
+
+def _kind(hsv, yellow, y0, lines) -> str | None:
+    top, bot = _edge(lines, y0, +1), _edge(lines, y0 + ROW_H, -1)
     # a real outline is a box: lines along both edges that start or end together
     # (yellow foliage or a lamp behind the feed rarely lines up like that)
     if not (top and bot) or min(abs(top[0] - bot[0]), abs(top[1] - bot[1])) > EDGE_ALIGN_PX:
@@ -152,8 +180,9 @@ def own_rows(img):
     """Return (outline mask, [((y0, y1), kind, slot), ...]) for your rows on screen."""
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     yellow = cv2.inRange(hsv, EDGE_LO, EDGE_HI) > 0
+    lines = lines_of(yellow)
     rows = [((y0, y0 + ROW_H), k, i) for i, y0 in enumerate(slots())
-            if (k := kind(hsv, yellow, y0))]
+            if (k := kind(hsv, yellow, y0, lines))]
     return yellow.astype(np.uint8) * 255, rows
 
 
@@ -213,7 +242,9 @@ def detect(clip: str):
             same = [s for s in seen if s[3] >= slot and not any(s is c for c in claimed)]
             score, s = _best(fp, same, 1)
             if score >= MATCH:
-                s[0], s[1], s[3] = t, fp, slot
+                s[0], s[3] = t, slot
+                if score >= REFRESH:     # keep a clean read, not a half-scrolled one
+                    s[1] = fp
                 claimed.append(s)
                 continue
             score, p = _best(fp, pending, 2)
