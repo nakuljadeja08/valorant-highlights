@@ -218,4 +218,6 @@ your setup, please open an issue (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The homepage's headings use the Rajdhani font by the Indian
+Type Foundry, bundled under the SIL Open Font License
+([flashbacks/app/static/fonts/OFL.txt](flashbacks/app/static/fonts/OFL.txt)).
