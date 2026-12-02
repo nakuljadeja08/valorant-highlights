@@ -81,13 +81,16 @@ with notes where things changed.
         official art or a kill-feed glyph. Other players' in-game names quoted
         in `docs/history-montage-plan.md` are replaced with `<player>`, and
         `.claude/` is ignored
-  - [ ] Decide on what older commits still show: the author email on every
-        commit, a `C:\Users\<you>` path in old command examples, those player
-        names, and a song's file name in an old `montages.toml`. Keeping it
-        needs no work; removing it means rewriting history into a new
-        repository (GitHub keeps old pull requests' commits reachable here)
-  - [ ] Delete the merged feature branches
-  - [ ] Commit with GitHub's no-reply address from now on
+  - [x] Decided (2026-12-01): history is kept as it is. Older commits still
+        show the author email, a `C:\Users\<you>` path in old command
+        examples, those player names and a song's file name in an old
+        `montages.toml`; removing them would mean rewriting history into a new
+        repository and breaking the links to every pull request
+  - [ ] Delete the merged feature branches (all 25 are merged; kept for now)
+  - [x] Commit with GitHub's no-reply address from now on: set in this
+        repository's git config (2026-12-01). Merges made on github.com use
+        the account's own setting: tick "Keep my email addresses private"
+        under Settings → Emails so those use it too
 - [ ] A PyInstaller bundle (left out for now: size and ffmpeg licensing)
 - [ ] Publish to PyPI (the name needs checking first)
 
