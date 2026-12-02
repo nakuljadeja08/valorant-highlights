@@ -109,6 +109,10 @@ with notes where things changed.
       whose chevron was faded. Now the window that looks more like an agent
       wins: unnamed agents 7 → 1 (Reyna ×5, Cypher ×1), nothing else changed
 - [ ] New effects: freeze-frame, kill-feed zoom, kill counter, speed ramps
+- [ ] A website (a static page, e.g. on Vercel): what it does, the install
+      command, a click-through demo on made-up data. The app itself stays
+      local: it reads clips from your folders and renders on your GPU
+- [ ] Try it on macOS, and with AMD and Apple encoders
 
 ## 1. Where the project stands (analysis)
 

@@ -22,6 +22,26 @@ videos use the game's own audio.
 Works end to end, in the browser or on the command line. The plan for what
 comes next is in [docs/OPEN_SOURCE_PLAN.md](docs/OPEN_SOURCE_PLAN.md).
 
+### Upcoming features
+
+Planned, in no particular order and with no dates yet:
+
+- **Fewer false kills:** a teammate's kill over a light background is still
+  sometimes counted as yours, and 720p recordings miss about half the kills.
+- **More setups:** colorblind modes, and 4:3 or 5:4 stretched to fill a 16:9
+  recording.
+- **Montage effects:** freeze-frames, a zoom on the kill feed, a kill counter
+  and speed ramps.
+- **A public test set:** clips with known kills that anyone can use to check
+  that a change to detection finds more kills, not fewer.
+- **Easier installs:** a single Windows app to download, and a package on PyPI.
+- **A website:** what Flashbacks does, how to install it, and a click-through
+  demo.
+- **Wider testing:** macOS, and AMD and Apple video encoders.
+
+Want one of these sooner, or something else? Open an issue (see
+[CONTRIBUTING.md](CONTRIBUTING.md)).
+
 ## Install
 
 ### Windows: one command
