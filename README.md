@@ -8,6 +8,12 @@ them into videos: a best-of, aces only, one weapon or one agent, a session recap
 or a pack of vertical Shorts. Everything runs on your own computer, and the
 videos use the game's own audio.
 
+**No AI and no API keys.** Making a montage needs no AI service, no API key, no
+account and no sign-up with Riot or anyone else. Flashbacks finds kills by
+matching the kill feed's shapes and icons with OpenCV, and cuts the videos with
+ffmpeg. After installing it works offline: your clips never leave your
+computer.
+
 ![The Create page: pick a style, adjust it, and see which plays it takes](docs/images/create.png)
 
 <sub>The Create page, on a made-up demo project (`tools/demo_home.py`).</sub>
